@@ -1,4 +1,4 @@
-# Regenerates the greybox assets and L_Library. WARNING: overwrites manual edits to them.
+# Regenerates the library map, its assets and the sounds. WARNING: overwrites manual edits to them.
 # Close the Unreal Editor first.
 $project = Join-Path (Split-Path $PSScriptRoot) 'IdentityVI.uproject'
 $script = (Join-Path $PSScriptRoot 'BuildGreybox.py').Replace('\', '/')

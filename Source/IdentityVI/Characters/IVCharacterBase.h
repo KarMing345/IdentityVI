@@ -32,6 +32,7 @@ public:
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
 	virtual void PawnClientRestart() override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 
@@ -40,6 +41,8 @@ public:
 
 	/** 仅服务器。倍率 0 = 定身。 */
 	void ApplySpeedModifier(float Multiplier, float Seconds);
+	/** 仅服务器：把角色移到障碍物另一侧，并在各客户端播放翻越动作。 */
+	void VaultTo(const FVector& Destination);
 
 	UIVInteractionComponent* GetInteraction() const { return Interaction; }
 	UIVAbilityComponent* GetAbilities() const { return Abilities; }
@@ -52,6 +55,7 @@ protected:
 	void RecalculateSpeed();
 
 	virtual void OnAttackPressed() {}
+	double GetServerTime() const;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IV") TObjectPtr<USpringArmComponent> CameraBoom;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IV") TObjectPtr<UCameraComponent> FollowCamera;
@@ -71,7 +75,8 @@ protected:
 private:
 	UFUNCTION() void OnRep_SpeedModifier();
 	bool IsSpeedModifierActive() const;
-	double GetServerTime() const;
+	UFUNCTION(NetMulticast, Reliable) void MulticastVaulted(FVector From, FVector To);
+	void TickVaultVisual(float DeltaSeconds);
 
 	void Move(const FInputActionValue& Value);
 	void Look(const FInputActionValue& Value);
@@ -84,4 +89,8 @@ private:
 
 	UPROPERTY(ReplicatedUsing = OnRep_SpeedModifier) FIVSpeedModifier SpeedModifier;
 	FTimerHandle SpeedModifierTimer;
+
+	/** 规则上是瞬间到达对面，画面上让模型从原处跃过去。 */
+	FVector VaultOffset = FVector::ZeroVector;
+	float VaultTime = -1.f;
 };

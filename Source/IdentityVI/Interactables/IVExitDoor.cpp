@@ -4,6 +4,7 @@
 #include "Components/BoxComponent.h"
 #include "Components/IVStudentStatusComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Core/IVFeedback.h"
 #include "Core/IVGameMode.h"
 #include "Core/IVGameState.h"
 #include "Data/IVMatchConfig.h"
@@ -114,11 +115,27 @@ void AIVExitDoor::Open()
 
 void AIVExitDoor::OnRep_State()
 {
+	RefreshVisual();
+	if (bOpen && !bWasOpen)
+	{
+		IVFeedback::PlayAt(*this, TEXT("Door"), 5000.f);
+	}
+	if (bLocked && !bWasLocked)
+	{
+		IVFeedback::PlayAt(*this, TEXT("Alarm"), 5000.f);
+	}
+	bWasOpen = bOpen;
+	bWasLocked = bLocked;
+	OnVisualStateChanged();
+}
+
+void AIVExitDoor::RefreshVisual()
+{
 	if (bOpen)
 	{
 		Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Mesh->SetVisibility(false);
 	}
-	OnVisualStateChanged();
 }
 
 void AIVExitDoor::HandleEscapeOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp,

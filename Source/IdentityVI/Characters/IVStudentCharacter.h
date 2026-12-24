@@ -7,6 +7,7 @@
 #include "IVStudentCharacter.generated.h"
 
 class AIVTeacherCharacter;
+class UIVCalibrationComponent;
 class UIVNoiseComponent;
 class UIVStudentRoleData;
 class UIVStudentStatusComponent;
@@ -23,12 +24,19 @@ class IDENTITYVI_API AIVStudentCharacter : public AIVCharacterBase, public IIVIn
 public:
 	AIVStudentCharacter();
 
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void PostInitializeComponents() override;
 	virtual void PossessedBy(AController* NewController) override;
 	virtual bool CanAct() const override;
 
 	UFUNCTION(BlueprintPure, Category = "IV") UIVStudentStatusComponent* GetStatus() const { return Status; }
 	UIVNoiseComponent* GetNoise() const { return Noise; }
+	UIVCalibrationComponent* GetCalibration() const { return Calibration; }
+	UIVInteractableComponent* GetHealTarget() const { return Interactable; }
+
+	/** 仅服务器：记录一次翻越；连续翻同一处太多次会暂时封闭。 */
+	void NoteVault(AActor* VaultPoint);
+	bool IsVaultBlocked(const AActor* VaultPoint) const;
 
 	/** 永远不为空；没有职业时返回全部倍率为 1 的默认值。 */
 	const UIVStudentRoleData& GetRoleData() const;
@@ -48,6 +56,7 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IV") TObjectPtr<UIVStudentStatusComponent> Status;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IV") TObjectPtr<UIVNoiseComponent> Noise;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IV") TObjectPtr<UIVCalibrationComponent> Calibration;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IV") TObjectPtr<UIVInteractableComponent> Interactable;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IV") TArray<TObjectPtr<UIVStudentRoleData>> Roles;
@@ -55,4 +64,12 @@ protected:
 private:
 	UFUNCTION() void HandleStateChanged(EIVStudentState OldState, EIVStudentState NewState);
 	void HandleStateChangedOnServer(EIVStudentState OldState, EIVStudentState NewState);
+	void PlayStateVisuals(EIVStudentState OldState, EIVStudentState NewState);
+	void TickSelfRecovery();
+
+	UPROPERTY(Replicated) TObjectPtr<AActor> BlockedVault;
+	UPROPERTY(Replicated) double VaultBlockedUntil = 0.0;
+	TWeakObjectPtr<AActor> LastVault;
+	int32 VaultRepeatCount = 0;
+	FTimerHandle RecoveryTimer;
 };

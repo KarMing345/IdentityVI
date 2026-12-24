@@ -76,6 +76,8 @@ public:
 	void RemoveParticipant(AIVCharacterBase& Character);
 	void RemoveAllParticipants();
 	void ResetProgress();
+	/** 直接增减进度（校准、自我恢复）。不会越过 Max，完成仍由正常流程触发。 */
+	void AddProgress(float Delta, float Max = 0.999f);
 	int32 GetNumParticipants() const { return Participants.Num(); }
 
 	UPROPERTY(EditAnywhere, Category = "IV") float InteractRange = 200.f;

@@ -30,12 +30,27 @@ public:
 	/** 同修人数 1、2、3 时，每个人的效率。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Terminal") TArray<float> CoopEfficiency = { 1.f, 0.8f, 0.7f };
 
+	// ---- 校准 ----
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Calibration") float CalibrationMinInterval = 8.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Calibration") float CalibrationMaxInterval = 14.f;
+	/** 指针走完全程的时间。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Calibration") float CalibrationSeconds = 1.6f;
+	/** 判定区占全程的比例。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Calibration") float CalibrationZoneSize = 0.16f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Calibration") float CalibrationPerfectBonus = 0.02f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Calibration") float CalibrationFailPenalty = 0.03f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Calibration") float CalibrationPauseSeconds = 1.5f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Calibration") float CalibrationRevealSeconds = 4.f;
+
 	// ---- 出口 ----
 	/** 集齐多少位密码后键盘通电。改成 4 即允许学生猜最后一位（见 GDD 第 11 节）。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Exit") int32 MinDigitsToAttempt = 5;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Exit") float SecondsPerDigit = 2.5f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Exit") float WrongDigitLockSeconds = 3.f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Exit") float VentEscapeSeconds = 3.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Exit") int32 VentMinTerminals = 2;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Exit") float VentCloseSeconds = 2.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Exit") float VentReopenSeconds = 30.f;
 
 	// ---- 学生 ----
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Student") float StudentRunSpeed = 400.f;
@@ -46,6 +61,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Student") float HealSeconds = 15.f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Student") float DownedSeconds = 120.f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Student") float StruggleSeconds = 15.f;
+	/** 倒地后静止不动，从 0 自我恢复到上限所需的时间。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Student") float SelfRecoverSeconds = 30.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Student") float SelfRecoverMax = 0.9f;
 
 	// ---- 留堂 ----
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Detention") float DetentionSeconds = 60.f;
@@ -66,6 +84,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Teacher") float AttackHitRecovery = 2.5f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Teacher") float AttackMissRecovery = 1.2f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Teacher") float HeartbeatRadius = 2000.f;
+	/** 放学铃：密码集齐后老师短时间加速。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Teacher") float BellSpeedMultiplier = 1.05f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Teacher") float BellSeconds = 45.f;
 
 	// ---- 安静值 ----
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Noise") float NoiseMax = 100.f;

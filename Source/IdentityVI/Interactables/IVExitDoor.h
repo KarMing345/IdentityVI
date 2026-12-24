@@ -32,6 +32,9 @@ public:
 	virtual void OnInteractCompleted(const TArray<AIVCharacterBase*>& Participants) override;
 	virtual void OnAllParticipantsLeft() override { PendingDigit = INDEX_NONE; }
 
+protected:
+	virtual void RefreshVisual() override;
+
 private:
 	UFUNCTION() void OnRep_State();
 	UFUNCTION() void HandleEscapeOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp,
@@ -47,5 +50,8 @@ private:
 	UPROPERTY(ReplicatedUsing = OnRep_State) bool bLocked = false;
 	UPROPERTY(ReplicatedUsing = OnRep_State) int32 CorrectDigits = 0;
 	int32 PendingDigit = INDEX_NONE;
+	/** 上次表现过的状态，避免重复播放音效。 */
+	bool bWasOpen = false;
+	bool bWasLocked = false;
 	FTimerHandle LockTimer;
 };

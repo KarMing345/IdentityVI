@@ -6,8 +6,11 @@
 #include "Components/IVNoiseComponent.h"
 #include "Components/IVStudentStatusComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Core/IVFeedback.h"
+#include "Core/IVGameMode.h"
 #include "Data/IVMatchConfig.h"
 #include "Data/IVStudentRoleData.h"
+#include "Engine/World.h"
 #include "Net/UnrealNetwork.h"
 
 // ---------------------------------------------------------------- 书车
@@ -46,6 +49,12 @@ float AIVBookCart::GetInteractSeconds(const AIVCharacterBase& Character) const
 	return CartState == EIVCartState::Standing ? Config.CartDropSeconds : Config.StudentVaultSeconds;
 }
 
+float AIVBookCart::GetWorkRate(const AIVCharacterBase& Character, int32 NumParticipants) const
+{
+	const AIVStudentCharacter* Student = Cast<AIVStudentCharacter>(&Character);
+	return Student && CartState == EIVCartState::Dropped ? Student->GetRoleData().VaultRate : 1.f;
+}
+
 void AIVBookCart::OnInteractCompleted(const TArray<AIVCharacterBase*>& Participants)
 {
 	const UIVMatchConfig& Config = UIVMatchConfig::Get(this);
@@ -57,7 +66,7 @@ void AIVBookCart::OnInteractCompleted(const TArray<AIVCharacterBase*>& Participa
 			FVector Local = GetActorTransform().InverseTransformPosition(Student->GetActorLocation());
 			Local.X = Local.X > 0.0 ? -100.0 : 100.0;
 			Local.Y = FMath::Clamp(Local.Y, -80.0, 80.0);
-			Student->TeleportTo(GetActorTransform().TransformPosition(Local), Student->GetActorRotation());
+			Student->VaultTo(GetActorTransform().TransformPosition(Local));
 			Student->GetNoise()->AddNoise(Config.NoiseVault);
 			return;
 		}
@@ -83,6 +92,7 @@ void AIVBookCart::OnRep_CartState()
 	if (CartState == EIVCartState::Dropped)
 	{
 		Mesh->SetRelativeTransform(DroppedMeshTransform);
+		IVFeedback::PlayAt(*this, TEXT("Cart"), 3000.f);
 	}
 	else if (CartState == EIVCartState::Broken)
 	{
@@ -106,6 +116,10 @@ AIVVaultPoint::AIVVaultPoint()
 
 bool AIVVaultPoint::CanInteract(const AIVCharacterBase& Character) const
 {
+	if (const AIVStudentCharacter* Student = Cast<AIVStudentCharacter>(&Character))
+	{
+		return !Student->IsVaultBlocked(this);
+	}
 	const AIVTeacherCharacter* Teacher = Cast<AIVTeacherCharacter>(&Character);
 	return !Teacher || !Teacher->GetCarriedStudent();
 }
@@ -129,10 +143,11 @@ void AIVVaultPoint::OnInteractCompleted(const TArray<AIVCharacterBase*>& Partici
 	const FVector A = SideA->GetComponentLocation();
 	const FVector B = SideB->GetComponentLocation();
 	const FVector Destination = FVector::DistSquared(Location, A) < FVector::DistSquared(Location, B) ? B : A;
-	Character->TeleportTo(Destination, Character->GetActorRotation());
+	Character->VaultTo(Destination);
 
-	if (const AIVStudentCharacter* Student = Cast<AIVStudentCharacter>(Character))
+	if (AIVStudentCharacter* Student = Cast<AIVStudentCharacter>(Character))
 	{
+		Student->NoteVault(this);
 		Student->GetNoise()->AddNoise(UIVMatchConfig::Get(this).NoiseVault);
 	}
 }
@@ -153,20 +168,37 @@ void AIVVent::SetOpen(bool bInOpen)
 
 bool AIVVent::CanInteract(const AIVCharacterBase& Character) const
 {
-	return bOpen && Character.IsA<AIVStudentCharacter>();
+	const AIVTeacherCharacter* Teacher = Cast<AIVTeacherCharacter>(&Character);
+	return bOpen && (!Teacher || !Teacher->GetCarriedStudent());
 }
 
 float AIVVent::GetInteractSeconds(const AIVCharacterBase& Character) const
 {
-	return UIVMatchConfig::Get(this).VentEscapeSeconds;
+	const UIVMatchConfig& Config = UIVMatchConfig::Get(this);
+	return Character.IsA<AIVTeacherCharacter>() ? Config.VentCloseSeconds : Config.VentEscapeSeconds;
 }
 
 void AIVVent::OnInteractCompleted(const TArray<AIVCharacterBase*>& Participants)
 {
-	CastChecked<AIVStudentCharacter>(Participants[0])->GetStatus()->TrySetState(EIVStudentState::Escaped);
+	if (const AIVStudentCharacter* Student = Cast<AIVStudentCharacter>(Participants[0]))
+	{
+		Student->GetStatus()->TrySetState(EIVStudentState::Escaped);
+	}
+	else if (AIVGameMode* GameMode = GetWorld()->GetAuthGameMode<AIVGameMode>())
+	{
+		SetOpen(false);
+		GameMode->HandleVentClosed();
+	}
+}
+
+void AIVVent::RefreshVisual()
+{
+	SetMaterialByName(*Mesh, bOpen ? TEXT("VentOpen") : TEXT("Vent"));
 }
 
 void AIVVent::OnRep_Open()
 {
+	RefreshVisual();
+	IVFeedback::PlayAt(*this, TEXT("Vent"), 4000.f);
 	OnVisualStateChanged();
 }

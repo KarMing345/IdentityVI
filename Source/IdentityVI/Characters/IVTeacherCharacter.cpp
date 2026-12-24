@@ -1,14 +1,44 @@
 #include "Characters/IVTeacherCharacter.h"
 
+#include "Abilities/IVAbilities.h"
 #include "Characters/IVStudentCharacter.h"
+#include "Components/IVAbilityComponent.h"
 #include "Components/IVInteractionComponent.h"
 #include "Components/IVStudentStatusComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Core/IVFeedback.h"
+#include "Core/IVGameState.h"
 #include "Core/IVPlayerState.h"
 #include "Data/IVMatchConfig.h"
 #include "Engine/World.h"
+#include "Engine/StaticMesh.h"
 #include "Net/UnrealNetwork.h"
+#include "UObject/ConstructorHelpers.h"
 #include "TimerManager.h"
+
+AIVTeacherCharacter::AIVTeacherCharacter()
+{
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	RecordBook = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("RecordBook"));
+	RecordBook->SetupAttachment(GetMesh(), TEXT("hand_r"));
+	RecordBook->SetStaticMesh(Cube.Object);
+	RecordBook->SetRelativeScale3D(FVector(0.32, 0.05, 0.24));
+	RecordBook->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+}
+
+void AIVTeacherCharacter::PossessedBy(AController* NewController)
+{
+	Super::PossessedBy(NewController);
+	Abilities->SetAbilities({ UIVAbility_RollCall::StaticClass(), UIVAbility_NoRunning::StaticClass() });
+}
+
+void AIVTeacherCharacter::PlayAttackVisuals()
+{
+	OnAttackStarted();
+	IVFeedback::PlayAnim(*this, TEXT("Unarmed/Attack/MM_Attack_01"), 1.4f);
+	IVFeedback::PlayAt(*this, TEXT("Swing"), 1500.f);
+}
 
 void AIVTeacherCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
@@ -31,7 +61,9 @@ void AIVTeacherCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 float AIVTeacherCharacter::GetBaseSpeed() const
 {
 	const UIVMatchConfig& Config = UIVMatchConfig::Get(this);
-	return CarriedStudent ? Config.TeacherCarrySpeed : Config.TeacherSpeed;
+	const AIVGameState* Match = GetWorld()->GetGameState<AIVGameState>();
+	const float Bell = Match && Match->IsBellRinging() ? Config.BellSpeedMultiplier : 1.f;
+	return (CarriedStudent ? Config.TeacherCarrySpeed : Config.TeacherSpeed) * Bell;
 }
 
 bool AIVTeacherCharacter::CanAct() const
@@ -50,7 +82,7 @@ void AIVTeacherCharacter::RequestAttack()
 	{
 		if (!HasAuthority())
 		{
-			OnAttackStarted();	// 本地立刻播动作，不等服务器
+			PlayAttackVisuals();	// 本地立刻播动作，不等服务器
 		}
 		ServerAttack();
 	}
@@ -73,13 +105,14 @@ void AIVTeacherCharacter::MulticastAttackStarted_Implementation()
 	// 远端老师自己已经在 RequestAttack 播过
 	if (HasAuthority() || !IsLocallyControlled())
 	{
-		OnAttackStarted();
+		PlayAttackVisuals();
 	}
 }
 
 void AIVTeacherCharacter::MulticastAttackLanded_Implementation(AIVStudentCharacter* Victim)
 {
 	OnAttackLanded(Victim);
+	IVFeedback::PlayAt(*this, TEXT("Hit"), 2500.f);
 }
 
 void AIVTeacherCharacter::ResolveAttack()

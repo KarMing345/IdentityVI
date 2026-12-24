@@ -20,6 +20,8 @@ public:
 	UFUNCTION(Server, Reliable) void ServerActivate(uint8 Slot);
 
 	UFUNCTION(BlueprintPure, Category = "IV") float GetCooldownRemaining(int32 Slot) const;
+	/** 只有本人和服务器有内容。 */
+	const TArray<TSubclassOf<UIVAbility>>& GetAbilityClasses() const { return Abilities; }
 
 	/** 仅服务器：职业技能在生成角色后设置。 */
 	void SetAbilities(const TArray<TSubclassOf<UIVAbility>>& InAbilities);

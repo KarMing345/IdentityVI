@@ -12,6 +12,7 @@ void AIVGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(AIVGameState, TerminalsCompleted);
 	DOREPLIFETIME(AIVGameState, EscapedCount);
 	DOREPLIFETIME(AIVGameState, MatchEndServerTime);
+	DOREPLIFETIME(AIVGameState, BellEndServerTime);
 }
 
 float AIVGameState::GetRemainingSeconds() const

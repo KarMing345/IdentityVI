@@ -32,6 +32,7 @@ public:
 
 	virtual bool CanInteract(const AIVCharacterBase& Character) const override;
 	virtual float GetInteractSeconds(const AIVCharacterBase& Character) const override;
+	virtual float GetWorkRate(const AIVCharacterBase& Character, int32 NumParticipants) const override;
 	virtual void OnInteractCompleted(const TArray<AIVCharacterBase*>& Participants) override;
 
 private:
@@ -45,7 +46,7 @@ private:
 	UPROPERTY(ReplicatedUsing = OnRep_CartState) EIVCartState CartState = EIVCartState::Standing;
 };
 
-/** 翻越点。M5 补上翻越位移、动画与连续翻越封闭；目前是把角色移到另一侧。 */
+/** 翻越点：矮桌、柜台。同一学生连翻同一处太多次会暂时封闭。 */
 UCLASS()
 class IDENTITYVI_API AIVVaultPoint : public AIVInteractable
 {
@@ -64,7 +65,7 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "IV") TObjectPtr<USceneComponent> SideB;
 };
 
-/** 通风口：最后一名学生的逃生口。由 GameMode 打开（M5）。 */
+/** 通风口：最后一名学生的逃生口。由 GameMode 打开，老师可以关上。 */
 UCLASS()
 class IDENTITYVI_API AIVVent : public AIVInteractable
 {
@@ -75,10 +76,14 @@ public:
 
 	/** 仅服务器。 */
 	void SetOpen(bool bInOpen);
+	bool IsOpen() const { return bOpen; }
 
 	virtual bool CanInteract(const AIVCharacterBase& Character) const override;
 	virtual float GetInteractSeconds(const AIVCharacterBase& Character) const override;
 	virtual void OnInteractCompleted(const TArray<AIVCharacterBase*>& Participants) override;
+
+protected:
+	virtual void RefreshVisual() override;
 
 private:
 	UFUNCTION() void OnRep_Open();

@@ -30,6 +30,9 @@ public:
 	/** 距离闭馆还有几秒；未开始时为 0。 */
 	UFUNCTION(BlueprintPure, Category = "IV") float GetRemainingSeconds() const;
 
+	/** 放学铃期间老师加速。 */
+	bool IsBellRinging() const { return GetServerWorldTimeSeconds() < BellEndServerTime; }
+
 	/** 学生此刻能否破解、开门、救人。 */
 	bool IsPlayPhase() const { return Phase == EIVMatchPhase::Decoding || Phase == EIVMatchPhase::ExitPowered; }
 
@@ -37,6 +40,7 @@ public:
 	void SetMatchConfig(const UIVMatchConfig* InConfig) { MatchConfig = InConfig; }
 	void SetPhase(EIVMatchPhase InPhase);
 	void SetMatchEndTime(double InEndServerTime) { MatchEndServerTime = InEndServerTime; }
+	void SetBellEndTime(double InEndServerTime) { BellEndServerTime = InEndServerTime; }
 	void AddCompletedTerminal();
 	void AddEscaped();
 	void SetResult(EIVMatchResult InResult);
@@ -51,4 +55,5 @@ private:
 	UPROPERTY(ReplicatedUsing = OnRep_MatchInfo) int32 EscapedCount = 0;
 	/** 复制结束时刻，客户端自己算剩余时间，不用每帧同步。 */
 	UPROPERTY(Replicated) double MatchEndServerTime = 0.0;
+	UPROPERTY(Replicated) double BellEndServerTime = 0.0;
 };

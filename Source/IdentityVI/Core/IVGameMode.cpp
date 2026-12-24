@@ -10,9 +10,11 @@
 #include "EngineUtils.h"
 #include "GameFramework/PlayerStart.h"
 #include "Interactables/IVComputerTerminal.h"
+#include "Interactables/IVProps.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/PackageName.h"
 #include "TimerManager.h"
+#include "UI/IVMatchHUD.h"
 
 AIVGameMode::AIVGameMode()
 {
@@ -20,6 +22,7 @@ AIVGameMode::AIVGameMode()
 	GameStateClass = AIVGameState::StaticClass();
 	PlayerStateClass = AIVPlayerState::StaticClass();
 	PlayerControllerClass = AIVPlayerController::StaticClass();
+	HUDClass = AIVMatchHUD::StaticClass();
 	TeacherClass = AIVTeacherCharacter::StaticClass();
 	StudentClass = AIVStudentCharacter::StaticClass();
 }
@@ -103,6 +106,7 @@ void AIVGameMode::BeginDecoding()
 	State->SetMatchEndTime(State->GetServerWorldTimeSeconds() + MatchSeconds);
 	State->SetPhase(EIVMatchPhase::Decoding);
 	GetWorldTimerManager().SetTimer(MatchTimer, this, &AIVGameMode::HandleTimeUp, MatchSeconds, false);
+	GetWorldTimerManager().SetTimer(VentTimer, this, &AIVGameMode::UpdateVents, 0.5f, true);
 }
 
 void AIVGameMode::AssignMissingTeams()
@@ -121,6 +125,22 @@ void AIVGameMode::AssignMissingTeams()
 		{
 			State->SetTeamAndRole(bHasTeacher ? EIVTeam::Student : EIVTeam::Teacher, EIVStudentRole::None);
 			bHasTeacher = true;
+		}
+		if (State && State->GetTeam() == EIVTeam::Student && State->GetStudentRole() == EIVStudentRole::None)
+		{
+			for (const EIVStudentRole FreeRole : { EIVStudentRole::Scholar, EIVStudentRole::Athlete, EIVStudentRole::Monitor })
+			{
+				const bool bTaken = GameState->PlayerArray.ContainsByPredicate([FreeRole](const APlayerState* Other)
+				{
+					const AIVPlayerState* OtherState = Cast<AIVPlayerState>(Other);
+					return OtherState && OtherState->GetStudentRole() == FreeRole;
+				});
+				if (!bTaken)
+				{
+					State->SetTeamAndRole(EIVTeam::Student, FreeRole);
+					break;
+				}
+			}
 		}
 	}
 }
@@ -252,6 +272,7 @@ void AIVGameMode::HandleTerminalCompleted(const AIVComputerTerminal* Terminal, c
 	State->AddCompletedTerminal();
 	if (State->GetPhase() == EIVMatchPhase::Decoding && State->GetTerminalsCompleted() >= UIVMatchConfig::Get(this).MinDigitsToAttempt)
 	{
+		State->SetBellEndTime(State->GetServerWorldTimeSeconds() + UIVMatchConfig::Get(this).BellSeconds);
 		State->SetPhase(EIVMatchPhase::ExitPowered);
 	}
 }
@@ -303,7 +324,48 @@ void AIVGameMode::CheckEndConditions(const APlayerState* Leaving)
 		}
 		FinishMatch(CalculateResult(State->GetEscapedCount()));
 	}
-	// TODO(M5)：Remaining == 1 且已破解至少 2 台时，打开一个随机通风口
+}
+
+void AIVGameMode::HandleVentClosed()
+{
+	NextVentTime = GetWorld()->GetTimeSeconds() + UIVMatchConfig::Get(this).VentReopenSeconds;
+}
+
+void AIVGameMode::UpdateVents()
+{
+	const AIVGameState* State = GetIVGameState();
+	if (!State->IsPlayPhase() || State->GetTerminalsCompleted() < UIVMatchConfig::Get(this).VentMinTerminals || GetWorld()->GetTimeSeconds() < NextVentTime)
+	{
+		return;
+	}
+	int32 Remaining = 0;
+	for (const APlayerState* Player : State->PlayerArray)
+	{
+		const AIVPlayerState* Student = Cast<AIVPlayerState>(Player);
+		Remaining += Student && Student->GetTeam() == EIVTeam::Student && !IV::IsFinalState(Student->GetStudentState());
+	}
+	if (Remaining != 1)
+	{
+		return;
+	}
+
+	TArray<AIVVent*> Choices;
+	for (AIVVent* Vent : TActorRange<AIVVent>(GetWorld()))
+	{
+		if (Vent->IsOpen())
+		{
+			return;	// 同时只开一个
+		}
+		if (Vent != LastVent)
+		{
+			Choices.Add(Vent);
+		}
+	}
+	if (!Choices.IsEmpty())
+	{
+		LastVent = Choices[FMath::RandRange(0, Choices.Num() - 1)];
+		LastVent->SetOpen(true);
+	}
 }
 
 void AIVGameMode::EliminateRemainingStudents()
@@ -340,6 +402,7 @@ void AIVGameMode::FinishMatch(EIVMatchResult Result)
 		return;
 	}
 	GetWorldTimerManager().ClearTimer(MatchTimer);
+	GetWorldTimerManager().ClearTimer(VentTimer);
 	State->SetResult(Result);
 	State->SetPhase(EIVMatchPhase::Finished);
 	EndMatch();

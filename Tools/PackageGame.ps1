@@ -1,0 +1,20 @@
+# Packages a standalone Windows build into D:\UE\IdentityVI_Build and zips it for teammates.
+# Close the Unreal Editor first. The first run takes long because every shader is compiled.
+param([string]$Output = 'D:\UE\IdentityVI_Build', [switch]$SkipZip)
+
+$root = Split-Path $PSScriptRoot
+$log = Join-Path $root 'Saved\Logs\Package.log'
+& 'C:\Program Files\Epic Games\UE_5.8\Engine\Build\BatchFiles\RunUAT.bat' BuildCookRun "-project=$root\IdentityVI.uproject" `
+	-noP4 -utf8output -platform=Win64 -clientconfig=Development -build -cook -stage -pak -iostore -prereqs -archive "-archivedirectory=$Output" *> $log
+$code = $LASTEXITCODE
+Select-String -Path $log -Pattern 'error C\d|LNK\d+|: Error: |BUILD SUCCESSFUL|BUILD FAILED|AutomationTool exiting' | Select-Object -ExpandProperty Line -Unique | Select-Object -First 30
+if ($code -ne 0) { exit $code }
+
+Copy-Item (Join-Path $PSScriptRoot 'HowToPlay.txt') "$Output\Windows\HowToPlay.txt" -Force
+if (-not $SkipZip) {
+	# tar is much faster than Compress-Archive and has no 2 GB limit
+	& tar.exe -a -c -f "$Output\IdentityVI_Windows.zip" -C $Output Windows
+	if ($LASTEXITCODE -ne 0) { "zip failed"; exit 1 }
+}
+Get-ChildItem $Output -Filter *.zip | ForEach-Object { "$($_.FullName) $([math]::Round($_.Length/1MB)) MB" }
+exit 0

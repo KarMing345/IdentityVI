@@ -2,6 +2,7 @@
 
 #include "Camera/CameraComponent.h"
 #include "Components/IVAbilityComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/IVInteractionComponent.h"
 #include "Data/IVMatchConfig.h"
 #include "Engine/LocalPlayer.h"
@@ -28,6 +29,8 @@ AIVCharacterBase::AIVCharacterBase()
 	CameraBoom->SetupAttachment(RootComponent);
 	CameraBoom->TargetArmLength = 350.f;
 	CameraBoom->bUsePawnControlRotation = true;
+	CameraBoom->bEnableCameraLag = true;	// 翻越时镜头平滑跟上
+	CameraBoom->CameraLagSpeed = 14.f;
 
 	FollowCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FollowCamera"));
 	FollowCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);
@@ -46,6 +49,56 @@ void AIVCharacterBase::BeginPlay()
 {
 	Super::BeginPlay();
 	RecalculateSpeed();
+}
+
+void AIVCharacterBase::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	RecalculateSpeed();	// 只写两个数字；每帧算可以省去为每种状态改变单独通知
+	TickVaultVisual(DeltaSeconds);
+}
+
+void AIVCharacterBase::VaultTo(const FVector& Destination)
+{
+	check(HasAuthority());
+	const FVector From = GetActorLocation();
+	if (TeleportTo(Destination, GetActorRotation()))
+	{
+		MulticastVaulted(From, GetActorLocation());
+	}
+}
+
+void AIVCharacterBase::MulticastVaulted_Implementation(FVector From, FVector To)
+{
+	if (IsLocallyControlled() && !HasAuthority())
+	{
+		SetActorLocation(To, false, nullptr, ETeleportType::TeleportPhysics);
+	}
+	// 其他玩家的角色由移动组件自己平滑，这里不能再改模型位置
+	if (GetLocalRole() != ROLE_SimulatedProxy)
+	{
+		VaultOffset = From - To;
+		VaultTime = 0.f;
+	}
+}
+
+void AIVCharacterBase::TickVaultVisual(float DeltaSeconds)
+{
+	if (VaultTime < 0.f)
+	{
+		return;
+	}
+	constexpr float VaultVisualSeconds = 0.3f;
+	constexpr double JumpHeight = 50.0;
+	VaultTime += DeltaSeconds;
+	const float Alpha = FMath::Clamp(VaultTime / VaultVisualSeconds, 0.f, 1.f);
+	const FVector Offset = VaultOffset * (1.0 - Alpha) + FVector(0.0, 0.0, FMath::Sin(Alpha * UE_PI) * JumpHeight);
+	GetMesh()->SetRelativeLocation(GetBaseTranslationOffset() + GetActorTransform().InverseTransformVectorNoScale(Offset));
+	if (Alpha >= 1.f)
+	{
+		GetMesh()->SetRelativeLocation(GetBaseTranslationOffset());
+		VaultTime = -1.f;
+	}
 }
 
 void AIVCharacterBase::PawnClientRestart()

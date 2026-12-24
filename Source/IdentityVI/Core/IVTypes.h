@@ -65,6 +65,15 @@ enum class EIVRevealReason : uint8
 	RollCall
 };
 
+UENUM()
+enum class EIVCalibrationResult : uint8
+{
+	None,
+	Perfect,
+	Normal,
+	Failed
+};
+
 namespace IV
 {
 	/** 能自由行动（正常 / 受警告）。 */

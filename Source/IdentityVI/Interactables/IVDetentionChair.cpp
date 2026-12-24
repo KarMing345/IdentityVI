@@ -3,6 +3,7 @@
 #include "Characters/IVStudentCharacter.h"
 #include "Characters/IVTeacherCharacter.h"
 #include "Components/IVStudentStatusComponent.h"
+#include "Core/IVFeedback.h"
 #include "Core/IVGameMode.h"
 #include "Core/IVPlayerState.h"
 #include "Data/IVMatchConfig.h"
@@ -14,6 +15,7 @@
 
 AIVDetentionChair::AIVDetentionChair()
 {
+	AddPart(TEXT("Back"), FVector(-32.0, 0.0, 95.0), FVector(0.08, 0.7, 0.75), TEXT("Chair"));
 	SeatPoint = CreateDefaultSubobject<USceneComponent>(TEXT("SeatPoint"));
 	SeatPoint->SetupAttachment(SceneRoot);
 	SeatPoint->SetRelativeLocation(FVector(0.0, 0.0, 100.0));
@@ -149,4 +151,8 @@ bool AIVDetentionChair::IsCampedByTeacher() const
 void AIVDetentionChair::OnRep_Occupant()
 {
 	OnVisualStateChanged();
+	if (Occupant)
+	{
+		IVFeedback::PlayAt(*this, TEXT("Seat"), 3000.f);
+	}
 }

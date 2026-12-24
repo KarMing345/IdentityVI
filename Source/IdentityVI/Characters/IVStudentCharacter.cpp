@@ -4,28 +4,70 @@
 #include "Characters/IVTeacherCharacter.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/IVAbilityComponent.h"
+#include "Components/IVCalibrationComponent.h"
 #include "Components/IVInteractionComponent.h"
 #include "Components/IVNoiseComponent.h"
 #include "Components/IVStudentStatusComponent.h"
+#include "Core/IVFeedback.h"
 #include "Core/IVGameMode.h"
 #include "Core/IVPlayerState.h"
 #include "Data/IVMatchConfig.h"
 #include "Data/IVStudentRoleData.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Net/UnrealNetwork.h"
+#include "TimerManager.h"
 
 AIVStudentCharacter::AIVStudentCharacter()
 {
 	Status = CreateDefaultSubobject<UIVStudentStatusComponent>(TEXT("Status"));
 	Noise = CreateDefaultSubobject<UIVNoiseComponent>(TEXT("Noise"));
 	Interactable = CreateDefaultSubobject<UIVInteractableComponent>(TEXT("Interactable"));
+	Calibration = CreateDefaultSubobject<UIVCalibrationComponent>(TEXT("Calibration"));
 	GetCharacterMovement()->NavAgentProps.bCanCrouch = true;
+}
+
+void AIVStudentCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME_CONDITION(AIVStudentCharacter, BlockedVault, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(AIVStudentCharacter, VaultBlockedUntil, COND_OwnerOnly);
+}
+
+void AIVStudentCharacter::NoteVault(AActor* VaultPoint)
+{
+	VaultRepeatCount = LastVault == VaultPoint ? VaultRepeatCount + 1 : 1;
+	LastVault = VaultPoint;
+	const UIVMatchConfig& Config = UIVMatchConfig::Get(this);
+	if (VaultRepeatCount >= Config.VaultRepeatLimit)
+	{
+		VaultRepeatCount = 0;
+		BlockedVault = VaultPoint;
+		VaultBlockedUntil = GetServerTime() + Config.VaultBlockSeconds;
+	}
+}
+
+bool AIVStudentCharacter::IsVaultBlocked(const AActor* VaultPoint) const
+{
+	return BlockedVault == VaultPoint && GetServerTime() < VaultBlockedUntil;
+}
+
+void AIVStudentCharacter::TickSelfRecovery()
+{
+	// 要静止不动，而且没有队友正在扶
+	constexpr double StillSpeedSquared = 10.0 * 10.0;
+	const UIVMatchConfig& Config = UIVMatchConfig::Get(this);
+	if (Interactable->GetNumParticipants() == 0 && Interactable->GetProgress() < Config.SelfRecoverMax && GetVelocity().SizeSquared2D() < StillSpeedSquared)
+	{
+		Interactable->AddProgress(Config.SelfRecoverMax * 0.1f / Config.SelfRecoverSeconds, Config.SelfRecoverMax);
+	}
 }
 
 void AIVStudentCharacter::PostInitializeComponents()
 {
 	Super::PostInitializeComponents();
-	Status->OnStateChanged.AddUniqueDynamic(this, &AIVStudentCharacter::HandleStateChanged);}
+	Status->OnStateChanged.AddUniqueDynamic(this, &AIVStudentCharacter::HandleStateChanged);
+}
 
 void AIVStudentCharacter::PossessedBy(AController* NewController)
 {
@@ -52,7 +94,7 @@ const UIVStudentRoleData& AIVStudentCharacter::GetRoleData() const
 			return *Data;
 		}
 	}
-	return *GetDefault<UIVStudentRoleData>();
+	return UIVStudentRoleData::GetBuiltIn(Wanted);
 }
 
 float AIVStudentCharacter::GetBaseSpeed() const
@@ -117,11 +159,34 @@ void AIVStudentCharacter::HandleStateChanged(EIVStudentState OldState, EIVStuden
 	}
 	RecalculateSpeed();
 
+	PlayStateVisuals(OldState, NewState);
 	// 先通知蓝图：服务器处理可能立刻引发下一次状态改变（例如全员倒地 → 淘汰）
 	OnStudentStateChanged(OldState, NewState);
 	if (HasAuthority())
 	{
 		HandleStateChangedOnServer(OldState, NewState);
+	}
+}
+
+void AIVStudentCharacter::PlayStateVisuals(EIVStudentState OldState, EIVStudentState NewState)
+{
+	switch (NewState)
+	{
+	case EIVStudentState::Downed:
+		IVFeedback::PlayAnim(*this, TEXT("Death/MM_Death_Front_01"), 1.5f, true);
+		break;
+	case EIVStudentState::Carried:
+		break;	// 保持倒下的姿势
+	case EIVStudentState::Warned:
+		if (OldState == EIVStudentState::Healthy)
+		{
+			IVFeedback::PlayAnim(*this, TEXT("Rifle/HitReact/MM_HitReact_Front_Med_01"));
+			break;
+		}
+		[[fallthrough]];
+	default:
+		IVFeedback::StopAnim(*this);
+		break;
 	}
 }
 
@@ -135,6 +200,16 @@ void AIVStudentCharacter::HandleStateChangedOnServer(EIVStudentState OldState, E
 	// 状态变了，正在进行的治疗不再成立；进度也不能带到下一个状态
 	Interactable->RemoveAllParticipants();
 	Interactable->ResetProgress();
+	// 倒地时进度要留着：自我恢复和队友的扶起累加在同一条进度上
+	Interactable->bKeepProgress = NewState == EIVStudentState::Downed;
+	if (NewState == EIVStudentState::Downed)
+	{
+		GetWorldTimerManager().SetTimer(RecoveryTimer, this, &AIVStudentCharacter::TickSelfRecovery, 0.1f, true);
+	}
+	else
+	{
+		GetWorldTimerManager().ClearTimer(RecoveryTimer);
+	}
 
 	if (OldState == EIVStudentState::Healthy && NewState == EIVStudentState::Warned)
 	{
@@ -146,7 +221,7 @@ void AIVStudentCharacter::HandleStateChangedOnServer(EIVStudentState OldState, E
 	}
 	if (IV::IsFinalState(NewState))
 	{
-		SetActorHiddenInGame(true);	// TODO(M5)：切换到观战队友
+		SetActorHiddenInGame(true);	// 观战由本人的 PlayerController 切换镜头
 	}
 
 	if (AIVGameMode* GameMode = GetWorld()->GetAuthGameMode<AIVGameMode>())

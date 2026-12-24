@@ -2,6 +2,7 @@
 
 #include "Abilities/IVAbility.h"
 #include "Characters/IVCharacterBase.h"
+#include "Core/IVGameState.h"
 #include "Engine/World.h"
 #include "GameFramework/GameStateBase.h"
 #include "Net/UnrealNetwork.h"
@@ -28,6 +29,11 @@ void UIVAbilityComponent::ServerActivate_Implementation(uint8 Slot)
 {
 	AIVCharacterBase* Character = CastChecked<AIVCharacterBase>(GetOwner());
 	if (!Abilities.IsValidIndex(Slot) || !Abilities[Slot] || !Character->CanAct() || GetCooldownRemaining(Slot) > 0.f)
+	{
+		return;
+	}
+	const AIVGameState* Match = GetWorld()->GetGameState<AIVGameState>();
+	if (!Match || !Match->IsPlayPhase())
 	{
 		return;
 	}

@@ -139,6 +139,11 @@ void UIVInteractableComponent::ResetProgress()
 	SetProgress(0.f);
 }
 
+void UIVInteractableComponent::AddProgress(float Delta, float Max)
+{
+	SetProgress(FMath::Min(Progress + Delta, Max));
+}
+
 void UIVInteractableComponent::SetProgress(float InProgress)
 {
 	Progress = FMath::Clamp(InProgress, 0.f, 1.f);

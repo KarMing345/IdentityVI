@@ -6,6 +6,7 @@
 #include "IVTeacherCharacter.generated.h"
 
 class AIVStudentCharacter;
+class UStaticMeshComponent;
 
 UCLASS()
 class IDENTITYVI_API AIVTeacherCharacter : public AIVCharacterBase
@@ -13,6 +14,9 @@ class IDENTITYVI_API AIVTeacherCharacter : public AIVCharacterBase
 	GENERATED_BODY()
 
 public:
+	AIVTeacherCharacter();
+
+	virtual void PossessedBy(AController* NewController) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual bool CanAct() const override;
@@ -46,10 +50,13 @@ private:
 	UFUNCTION() void OnRep_CarriedStudent();
 	UFUNCTION() void HandleCarriedStateChanged(EIVStudentState OldState, EIVStudentState NewState);
 	bool CanAttack() const;
+	void PlayAttackVisuals();
 	void ResolveAttack();
 	AIVStudentCharacter* FindAttackVictim() const;
 
 	UPROPERTY(ReplicatedUsing = OnRep_CarriedStudent) TObjectPtr<AIVStudentCharacter> CarriedStudent;
+	/** 手里的记过簿。 */
+	UPROPERTY(VisibleAnywhere, Category = "IV") TObjectPtr<UStaticMeshComponent> RecordBook;
 	bool bAttacking = false;
 	FTimerHandle AttackTimer;
 };

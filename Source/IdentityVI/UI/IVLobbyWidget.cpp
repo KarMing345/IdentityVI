@@ -24,12 +24,11 @@ namespace
 		const TCHAR* Description;
 	};
 
-	// 职业加成要到 M5 才生效，说明里不写数值，避免误导
 	const FSlotInfo SlotInfos[] = {
-		{ EIVTeam::Teacher, EIVStudentRole::None, TEXT("GURU DISIPLIN"), TEXT("Catch the students and put them in detention.") },
-		{ EIVTeam::Student, EIVStudentRole::Scholar, TEXT("SCHOLAR"), TEXT("Student. The computer expert.") },
-		{ EIVTeam::Student, EIVStudentRole::Athlete, TEXT("ATHLETE"), TEXT("Student. Hard to catch.") },
-		{ EIVTeam::Student, EIVStudentRole::Monitor, TEXT("MONITOR"), TEXT("Student. Looks after teammates.") },
+		{ EIVTeam::Teacher, EIVStudentRole::None, TEXT("GURU DISIPLIN"), TEXT("Q: reveal moving students. F: slow the student you aim at.") },
+		{ EIVTeam::Student, EIVStudentRole::Scholar, TEXT("SCHOLAR"), TEXT("Hacks 15% faster. Q: easier calibrations.") },
+		{ EIVTeam::Student, EIVStudentRole::Athlete, TEXT("ATHLETE"), TEXT("Vaults 15% faster. Q: sprint for 3 seconds.") },
+		{ EIVTeam::Student, EIVStudentRole::Monitor, TEXT("MONITOR"), TEXT("Heals and rescues 25% faster. Q: speed up a teammate.") },
 	};
 }
 

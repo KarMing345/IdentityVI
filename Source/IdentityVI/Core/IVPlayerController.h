@@ -27,6 +27,7 @@ class IDENTITYVI_API AIVPlayerController : public APlayerController
 public:
 	virtual void BeginPlay() override;
 	virtual void SetupInputComponent() override;
+	virtual void PlayerTick(float DeltaTime) override;
 
 	const TArray<FIVRevealMarker>& GetRevealMarkers() const { return RevealMarkers; }
 
@@ -61,6 +62,7 @@ protected:
 
 private:
 	void SubmitDigit(FKey Key);
+	void UpdateSpectating(bool bNext);
 
 	UPROPERTY() TObjectPtr<UIVLeaveWidget> LeaveWidget;
 

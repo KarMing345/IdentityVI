@@ -1,14 +1,17 @@
 #include "Core/IVPlayerController.h"
 
 #include "Blueprint/UserWidget.h"
-#include "Characters/IVCharacterBase.h"
+#include "Characters/IVStudentCharacter.h"
+#include "Components/IVCalibrationComponent.h"
 #include "Components/IVInteractionComponent.h"
+#include "Components/IVStudentStatusComponent.h"
 #include "Components/InputComponent.h"
 #include "Core/IVGameState.h"
 #include "Core/IVLobbyGameMode.h"
 #include "Core/IVPlayerState.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Online/IVSessionSubsystem.h"
 #include "UI/IVHUDWidget.h"
 #include "UI/IVLeaveWidget.h"
@@ -39,6 +42,42 @@ void AIVPlayerController::SetupInputComponent()
 	for (const FKey& Key : { EKeys::Zero, EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six, EKeys::Seven, EKeys::Eight, EKeys::Nine })
 	{
 		InputComponent->BindKey(Key, IE_Pressed, this, &AIVPlayerController::SubmitDigit);
+	}
+}
+
+void AIVPlayerController::PlayerTick(float DeltaTime)
+{
+	Super::PlayerTick(DeltaTime);
+	if (WasInputKeyJustPressed(EKeys::SpaceBar))
+	{
+		if (const AIVStudentCharacter* Student = GetPawn<AIVStudentCharacter>())
+		{
+			Student->GetCalibration()->Submit();
+		}
+	}
+	UpdateSpectating(WasInputKeyJustPressed(EKeys::LeftMouseButton));
+}
+
+void AIVPlayerController::UpdateSpectating(bool bNext)
+{
+	const AIVGameState* Match = GetWorld()->GetGameState<AIVGameState>();
+	const AIVPlayerState* Own = GetPlayerState<AIVPlayerState>();
+	if (!Match || !Match->IsPlayPhase() || !Own || Own->GetTeam() != EIVTeam::Student || !IV::IsFinalState(Own->GetStudentState()))
+	{
+		return;
+	}
+	TArray<AIVStudentCharacter*> Teammates;
+	for (AIVStudentCharacter* Student : TActorRange<AIVStudentCharacter>(GetWorld()))
+	{
+		if (Student != GetPawn() && !IV::IsFinalState(Student->GetStatus()->GetState()))
+		{
+			Teammates.Add(Student);
+		}
+	}
+	const int32 Current = Teammates.IndexOfByKey(GetViewTarget());
+	if (!Teammates.IsEmpty() && (Current == INDEX_NONE || bNext))
+	{
+		SetViewTarget(Teammates[(Current + 1) % Teammates.Num()]);
 	}
 }
 

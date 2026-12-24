@@ -10,6 +10,7 @@ class AIVGameState;
 class AIVPlayerState;
 class AIVStudentCharacter;
 class AIVTeacherCharacter;
+class AIVVent;
 class UIVMatchConfig;
 
 /**
@@ -33,6 +34,9 @@ public:
 
 	void HandleTerminalCompleted(const AIVComputerTerminal* Terminal, const TArray<AIVPlayerState*>& Contributors);
 	void HandleStudentStateChanged(AIVStudentCharacter* Student, EIVStudentState NewState);
+
+	/** 老师关上了通风口；过一段时间换位置重开。 */
+	void HandleVentClosed();
 
 	bool IsPasswordDigitCorrect(int32 Index, int32 Digit) const;
 	int32 GetPasswordLength() const { return Password.Num(); }
@@ -64,6 +68,7 @@ private:
 	void CheckEndConditions(const APlayerState* Leaving = nullptr);
 	void EliminateRemainingStudents();
 	void FinishMatch(EIVMatchResult Result);
+	void UpdateVents();
 	void ReturnToLobby();
 	void HandleWaitTimeout();
 	AIVGameState* GetIVGameState() const;
@@ -76,4 +81,7 @@ private:
 	bool bFromLobby = false;
 	FTimerHandle PhaseTimer;
 	FTimerHandle MatchTimer;
+	FTimerHandle VentTimer;
+	double NextVentTime = 0.0;
+	UPROPERTY() TObjectPtr<AIVVent> LastVent;
 };

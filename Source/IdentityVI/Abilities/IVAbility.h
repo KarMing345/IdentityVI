@@ -8,7 +8,7 @@ class AIVCharacterBase;
 
 /**
  * 一个技能 = 一个子类。类本身不保存状态，CD 由 UIVAbilityComponent 管理。
- * 具体技能（点名、不准跑、专注、冲刺、掩护）在 M5 加入。
+ * 具体技能在 IVAbilities.h。
  */
 UCLASS(Abstract, Blueprintable, Const)
 class IDENTITYVI_API UIVAbility : public UObject
