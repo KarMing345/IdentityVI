@@ -18,6 +18,8 @@
 #include "Interactables/IVProps.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#include "UnrealClient.h"
 
 namespace
 {
@@ -70,7 +72,7 @@ void UIVSmokeTest::Tick(float DeltaTime)
 		{
 			if (World->GetNetMode() != NM_Client)
 			{
-				GEngine->Exec(World, TEXT("shot showui"));
+				FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Screenshots") / UEnum::GetValueAsString(Player->GetPlayerState<AIVPlayerState>()->GetTeam()).RightChop(9) + TEXT(".png"), true, false);
 			}
 			ExitTime = Now + 3.0;
 		}
