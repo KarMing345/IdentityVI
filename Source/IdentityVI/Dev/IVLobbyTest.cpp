@@ -141,7 +141,7 @@ void UIVLobbyTest::BuildHostSteps()
 	Steps.Add({ TEXT("all three ready with distinct roles, host starts"), [this]
 	{
 		const AIVLobbyGameState* Lobby = GetLobby();
-		if (Lobby && Lobby->PlayerArray.Num() == 3 && Lobby->GetStartBlocker().IsEmpty() && Once())
+		if (Lobby && Lobby->PlayerArray.Num() == 3 && Lobby->GetStartBlocker().IsEmpty() && FindButton(TEXT("Start match")) && Once())
 		{
 			Expect(Lobby->FindOccupant(EIVTeam::Teacher, EIVStudentRole::None) != nullptr, TEXT("teacher slot is filled"));
 			bool bNamed = true;
