@@ -14,7 +14,10 @@ enum class EIVCartState : uint8
 	Broken
 };
 
-/** 书车（板子）：学生推倒，老师踢坏。 */
+/**
+ * 书车（板子）：学生推倒，老师踢坏；倒下后学生仍可翻过去，否则会把自己困住。
+ * 本地 X 轴 = 通道方向。
+ */
 UCLASS()
 class IDENTITYVI_API AIVBookCart : public AIVInteractable
 {
@@ -33,6 +36,9 @@ public:
 
 private:
 	UFUNCTION() void OnRep_CartState();
+
+	/** 倒下后模型的位置（横挡通道）；站立位置就是模型的初始位置。 */
+	UPROPERTY(EditAnywhere, Category = "IV") FTransform DroppedMeshTransform = FTransform(FRotator::ZeroRotator, FVector(0.0, 0.0, 50.0), FVector(0.6, 3.0, 1.0));
 
 	/** 倒下时，在这个范围内的老师会被眩晕。 */
 	UPROPERTY(VisibleAnywhere, Category = "IV") TObjectPtr<UBoxComponent> StunZone;

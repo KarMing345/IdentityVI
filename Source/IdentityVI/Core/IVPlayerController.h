@@ -7,6 +7,17 @@
 
 class UIVHUDWidget;
 
+/** 老师画面上的一个暴露点。 */
+USTRUCT()
+struct FIVRevealMarker
+{
+	GENERATED_BODY()
+
+	FVector Location = FVector::ZeroVector;
+	double EndTime = 0.0;
+	EIVRevealReason Reason = EIVRevealReason::Noise;
+};
+
 UCLASS()
 class IDENTITYVI_API AIVPlayerController : public APlayerController
 {
@@ -14,6 +25,9 @@ class IDENTITYVI_API AIVPlayerController : public APlayerController
 
 public:
 	virtual void BeginPlay() override;
+	virtual void SetupInputComponent() override;
+
+	const TArray<FIVRevealMarker>& GetRevealMarkers() const { return RevealMarkers; }
 
 	/** 大厅：选择阵营与职业。 */
 	UFUNCTION(Server, Reliable, BlueprintCallable, Category = "IV|Lobby")
@@ -36,4 +50,9 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "IV") TSubclassOf<UIVHUDWidget> HUDWidgetClass;
 	UPROPERTY(BlueprintReadOnly, Category = "IV") TObjectPtr<UIVHUDWidget> HUDWidget;
+
+private:
+	void SubmitDigit(FKey Key);
+
+	TArray<FIVRevealMarker> RevealMarkers;
 };

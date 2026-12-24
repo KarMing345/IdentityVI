@@ -44,7 +44,7 @@ bool AIVTeacherCharacter::CanAttack() const
 	return CanAct() && !CarriedStudent;
 }
 
-void AIVTeacherCharacter::OnAttackPressed()
+void AIVTeacherCharacter::RequestAttack()
 {
 	if (CanAttack())
 	{
@@ -70,7 +70,7 @@ void AIVTeacherCharacter::ServerAttack_Implementation()
 
 void AIVTeacherCharacter::MulticastAttackStarted_Implementation()
 {
-	// 远端老师自己已经在 OnAttackPressed 播过
+	// 远端老师自己已经在 RequestAttack 播过
 	if (HasAuthority() || !IsLocallyControlled())
 	{
 		OnAttackStarted();

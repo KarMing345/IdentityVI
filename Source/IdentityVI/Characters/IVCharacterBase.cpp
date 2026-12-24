@@ -13,6 +13,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "InputActionValue.h"
+#include "InputMappingContext.h"
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
 
@@ -53,10 +54,16 @@ void AIVCharacterBase::PawnClientRestart()
 	const APlayerController* Player = GetController<APlayerController>();
 	const ULocalPlayer* LocalPlayer = Player ? Player->GetLocalPlayer() : nullptr;
 	UEnhancedInputLocalPlayerSubsystem* Input = LocalPlayer ? LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>() : nullptr;
-	if (Input && InputMapping)
+	if (Input)
 	{
 		Input->ClearAllMappings();
-		Input->AddMappingContext(InputMapping, 0);
+		for (const UInputMappingContext* Mapping : InputMappings)
+		{
+			if (Mapping)
+			{
+				Input->AddMappingContext(Mapping, 0);
+			}
+		}
 	}
 }
 
@@ -72,6 +79,10 @@ void AIVCharacterBase::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
 	if (LookAction)
 	{
 		Input->BindAction(LookAction, ETriggerEvent::Triggered, this, &AIVCharacterBase::Look);
+	}
+	if (MouseLookAction)
+	{
+		Input->BindAction(MouseLookAction, ETriggerEvent::Triggered, this, &AIVCharacterBase::Look);
 	}
 	if (CrouchAction)
 	{

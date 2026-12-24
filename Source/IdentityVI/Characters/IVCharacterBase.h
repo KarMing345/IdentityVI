@@ -58,9 +58,10 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IV") TObjectPtr<UIVInteractionComponent> Interaction;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IV") TObjectPtr<UIVAbilityComponent> Abilities;
 
-	UPROPERTY(EditDefaultsOnly, Category = "IV|Input") TObjectPtr<UInputMappingContext> InputMapping;
+	UPROPERTY(EditDefaultsOnly, Category = "IV|Input") TArray<TObjectPtr<UInputMappingContext>> InputMappings;
 	UPROPERTY(EditDefaultsOnly, Category = "IV|Input") TObjectPtr<UInputAction> MoveAction;
 	UPROPERTY(EditDefaultsOnly, Category = "IV|Input") TObjectPtr<UInputAction> LookAction;
+	UPROPERTY(EditDefaultsOnly, Category = "IV|Input") TObjectPtr<UInputAction> MouseLookAction;
 	UPROPERTY(EditDefaultsOnly, Category = "IV|Input") TObjectPtr<UInputAction> CrouchAction;
 	UPROPERTY(EditDefaultsOnly, Category = "IV|Input") TObjectPtr<UInputAction> InteractAction;
 	UPROPERTY(EditDefaultsOnly, Category = "IV|Input") TObjectPtr<UInputAction> AttackAction;

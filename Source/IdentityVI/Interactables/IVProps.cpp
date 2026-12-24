@@ -5,6 +5,7 @@
 #include "Components/BoxComponent.h"
 #include "Components/IVNoiseComponent.h"
 #include "Components/IVStudentStatusComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Data/IVMatchConfig.h"
 #include "Data/IVStudentRoleData.h"
 #include "Net/UnrealNetwork.h"
@@ -32,20 +33,34 @@ bool AIVBookCart::CanInteract(const AIVCharacterBase& Character) const
 	{
 		return CartState == EIVCartState::Dropped && !Teacher->GetCarriedStudent();
 	}
-	return CartState == EIVCartState::Standing;
+	return CartState != EIVCartState::Broken;
 }
 
 float AIVBookCart::GetInteractSeconds(const AIVCharacterBase& Character) const
 {
 	const UIVMatchConfig& Config = UIVMatchConfig::Get(this);
-	return Character.IsA<AIVTeacherCharacter>() ? Config.CartBreakSeconds : Config.CartDropSeconds;
+	if (Character.IsA<AIVTeacherCharacter>())
+	{
+		return Config.CartBreakSeconds;
+	}
+	return CartState == EIVCartState::Standing ? Config.CartDropSeconds : Config.StudentVaultSeconds;
 }
 
 void AIVBookCart::OnInteractCompleted(const TArray<AIVCharacterBase*>& Participants)
 {
 	const UIVMatchConfig& Config = UIVMatchConfig::Get(this);
-	if (const AIVStudentCharacter* Student = Cast<AIVStudentCharacter>(Participants[0]))
+	if (AIVStudentCharacter* Student = Cast<AIVStudentCharacter>(Participants[0]))
 	{
+		if (CartState == EIVCartState::Dropped)
+		{
+			// 翻到另一侧
+			FVector Local = GetActorTransform().InverseTransformPosition(Student->GetActorLocation());
+			Local.X = Local.X > 0.0 ? -100.0 : 100.0;
+			Local.Y = FMath::Clamp(Local.Y, -80.0, 80.0);
+			Student->TeleportTo(GetActorTransform().TransformPosition(Local), Student->GetActorRotation());
+			Student->GetNoise()->AddNoise(Config.NoiseVault);
+			return;
+		}
 		CartState = EIVCartState::Dropped;
 		Student->GetNoise()->AddNoise(Config.NoiseCart);
 
@@ -65,7 +80,11 @@ void AIVBookCart::OnInteractCompleted(const TArray<AIVCharacterBase*>& Participa
 
 void AIVBookCart::OnRep_CartState()
 {
-	if (CartState == EIVCartState::Broken)
+	if (CartState == EIVCartState::Dropped)
+	{
+		Mesh->SetRelativeTransform(DroppedMeshTransform);
+	}
+	else if (CartState == EIVCartState::Broken)
 	{
 		SetActorHiddenInGame(true);
 		SetActorEnableCollision(false);

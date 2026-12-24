@@ -22,6 +22,8 @@ public:
 	void SubmitDigit(int32 Digit);
 
 	UFUNCTION(BlueprintPure, Category = "IV") bool IsOpen() const { return bOpen; }
+	UFUNCTION(BlueprintPure, Category = "IV") bool IsLocked() const { return bLocked; }
+	const UBoxComponent* GetEscapeZone() const { return EscapeZone; }
 	UFUNCTION(BlueprintPure, Category = "IV") int32 GetCorrectDigits() const { return CorrectDigits; }
 
 	virtual bool CanInteract(const AIVCharacterBase& Character) const override;

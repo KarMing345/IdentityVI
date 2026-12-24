@@ -19,6 +19,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "IV") AIVStudentCharacter* GetCarriedStudent() const { return CarriedStudent; }
 
+	/** 由输入调用：本地先播动作，再请求服务器判定。 */
+	void RequestAttack();
+
 	// ---- 仅服务器 ----
 	void PickUp(AIVStudentCharacter& Student);
 	/** 放下并返回学生，不改变学生状态；由椅子接手。 */
@@ -27,7 +30,7 @@ public:
 
 protected:
 	virtual float GetBaseSpeed() const override;
-	virtual void OnAttackPressed() override;
+	virtual void OnAttackPressed() override { RequestAttack(); }
 
 	/** 在所有客户端播放挥击动作。 */
 	UFUNCTION(BlueprintImplementableEvent, Category = "IV") void OnAttackStarted();
