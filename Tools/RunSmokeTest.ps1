@@ -1,39 +1,68 @@
-# Multi-process network smoke test: 1 listen server + 2 clients, no rendering.
+# Multi-process network test of a whole match: 1 listen server + (Players - 1) clients.
+# -Players       : 3, or 4 for a real 1v3 match.
 # -ClientTeacher : a remote client plays the teacher instead of the host.
-# -Port          : use different ports to run two tests at once.
-# -TeacherWins   : run the scenario where the teacher catches everyone (book cart, chair, instant end).
-param([switch]$ClientTeacher, [switch]$TeacherWins, [int]$Port = 7777, [int]$TimeoutSeconds = 150)
+# -TeacherWins   : the teacher catches everyone (book cart, chair, instant end). Use 3 players.
+# -Mechanics     : calibration, abilities, noise, vault limit, self-recovery, spectating, vents. Needs 4 players.
+# -Packaged      : test the packaged game in D:\UE\IdentityVI_Build instead of the editor build (much less memory).
+# -Render        : show the host window and save a screenshot after every step (packaged or editor).
+# -Port          : use different ports to run several tests at once.
+param([switch]$ClientTeacher, [switch]$TeacherWins, [switch]$Mechanics, [switch]$Packaged, [switch]$Render,
+	[ValidateRange(3, 4)][int]$Players = 3, [int]$Port = 7777, [int]$TimeoutSeconds = 150)
 
+if ($Mechanics) { $Players = 4 }
 $root = Split-Path $PSScriptRoot
 $project = Join-Path $root 'IdentityVI.uproject'
 $editor = 'C:\Program Files\Epic Games\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
+$packagedExe = 'D:\UE\IdentityVI_Build\Windows\IdentityVI\Binaries\Win64\IdentityVI.exe'
 $logs = Join-Path $root "Saved\Logs\Smoke$Port"
 New-Item -ItemType Directory -Force $logs | Out-Null
-Get-ChildItem $logs -Filter *.log | Remove-Item -Force -Confirm:$false
+Get-ChildItem $logs -File | Where-Object { $_.Extension -in '.log', '.txt', '.png' } | Remove-Item -Force -Confirm:$false
 
-$common = '-game -nullrhi -nosound -unattended -nosplash -IVSmoke'
+# -multihome keeps the test on this PC, so Windows never asks for a firewall exception.
+$common = "-game -multihome=127.0.0.1 -nosound -unattended -nosplash -IVSmoke -IVStudents=$($Players - 1) `"-IVOrders=$logs\orders.txt`""
 if ($ClientTeacher) { $common += ' -IVClientTeacher' }
 if ($TeacherWins) { $common += ' -IVTeacherWins' }
+if ($Mechanics) { $common += ' -IVMechanics' }
 function Start-Instance($name, $url, $extra) {
-	Start-Process $editor -PassThru -WindowStyle Hidden -ArgumentList "`"$project`" $url $common $extra `"-abslog=$logs\$name.log`""
+	$exe, $first = if ($Packaged) { $packagedExe, '' } else { $editor, "`"$project`"" }
+	# Own user folder per process: no shared settings, and nothing is written into the packaged game.
+	Start-Process $exe -PassThru -WindowStyle Hidden -ArgumentList "$first $url $common $extra `"-userdir=$logs\User_$name`" `"-abslog=$logs\$name.log`""
 }
 
-$processes = @(Start-Instance 'server' '/Game/IVI/Maps/L_Library?listen?DevPlayers=3' "-port=$Port")
+$display = if ($Render) { "-windowed -ResX=1280 -ResY=720 `"-IVShots=$logs`"" } else { '-nullrhi' }
+$processes = @(Start-Instance 'server' "/Game/IVI/Maps/L_Library?listen?DevPlayers=$Players" "-port=$Port $display")
 $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
 while (-not ((Test-Path "$logs\server.log") -and (Select-String -Path "$logs\server.log" -Pattern 'IpNetDriver listening on port' -Quiet))) {
 	if ((Get-Date) -gt $deadline -or $processes[0].HasExited) { break }
-	Start-Sleep -Milliseconds 500
+	Start-Sleep -Milliseconds 300
 }
-$processes += Start-Instance 'client1' "127.0.0.1:$Port" ''
-$processes += Start-Instance 'client2' "127.0.0.1:$Port" ''
+$names = @('server')
+for ($i = 1; $i -lt $Players; $i++) {
+	$names += "client$i"
+	$processes += Start-Instance "client$i" "127.0.0.1:$Port" '-nullrhi'
+}
 
-while (($processes | Where-Object { -not $_.HasExited }) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
-# Only stops the three processes started above.
+while (($processes | Where-Object { -not $_.HasExited }) -and (Get-Date) -lt $deadline) {
+	# Once the host is gone the clients only sit in the main menu.
+	if ($processes[0].HasExited -and $deadline -gt (Get-Date).AddSeconds(8)) { $deadline = (Get-Date).AddSeconds(8) }
+	Start-Sleep -Milliseconds 300
+}
+# Only stops the processes started above.
 $processes | Where-Object { -not $_.HasExited } | ForEach-Object { "TIMEOUT: stopping $($_.Id)"; Stop-Process -Id $_.Id -Force }
 
-foreach ($name in 'server', 'client1', 'client2') {
+$ok = Select-String -Path "$logs\server.log" -Pattern 'SMOKE RESULT: PASS' -Quiet
+foreach ($name in $names) {
 	"== $name"
-	Select-String -Path "$logs\$name.log" -CaseSensitive -Pattern 'SMOKE|Fatal error|Ensure condition|Assertion failed|Script call stack|LogIV: (Warning|Error)|Network failure' |
-		ForEach-Object { $_.Line -replace '^\[[^\]]*\]\[[^\]]*\]', '' }
+	$log = "$logs\$name.log"
+	Select-String -Path $log -CaseSensitive -Pattern 'SMOKE|Fatal error|Ensure condition|Assertion failed|Script call stack|LogIV: (Warning|Error)|Network failure|Failed to find object' |
+		Where-Object { $_.Line -notmatch 'orders written|15 m apart' } | ForEach-Object { $_.Line -replace '^\[[^\]]*\]\[[^\]]*\]', '' }
+	if (-not (Select-String -Path $log -Pattern 'SMOKE LOCAL client=' -Quiet)) { "BAD: $name never reached the result"; $ok = $false }
+	if (Select-String -Path $log -CaseSensitive -Pattern 'Fatal error|Ensure condition|Assertion failed|LogIV: Error' -Quiet) { "BAD: errors in $name"; $ok = $false }
 }
-if (Select-String -Path "$logs\server.log" -Pattern 'SMOKE RESULT: PASS' -Quiet) { exit 0 } else { exit 1 }
+if ($Mechanics) {
+	$all = Get-ChildItem $logs -Filter *.log | Select-String -Pattern 'SMOKE LOCAL'
+	foreach ($need in 'reveal EIVRevealReason::Noise', 'reveal EIVRevealReason::CalibrationFailed', 'reveal EIVRevealReason::RollCall', 'spectating a teammate') {
+		if (-not ($all | Where-Object { $_.Line -match $need })) { "BAD: nobody logged '$need'"; $ok = $false }
+	}
+}
+if ($ok) { 'OVERALL PASS'; exit 0 } else { 'OVERALL FAIL'; exit 1 }

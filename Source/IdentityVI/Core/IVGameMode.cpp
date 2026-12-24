@@ -82,6 +82,7 @@ void AIVGameMode::HandleMatchHasStarted()
 	AssignMissingTeams();
 	GeneratePassword();
 	SelectTerminals();
+	UsedPlayerStarts.Reset();	// 登录时引擎已替每人选过一次（那时还没分阵营），不能算数
 
 	const UIVMatchConfig& Config = UIVMatchConfig::Get(this);
 	GetIVGameState()->SetPhase(EIVMatchPhase::Preparing);

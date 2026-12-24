@@ -16,12 +16,13 @@
 #include "Core/IVPlayerState.h"
 #include "Data/IVMatchConfig.h"
 #include "Engine/Canvas.h"
+#include "Engine/Font.h"
 #include "EngineUtils.h"
 #include "Interactables/IVComputerTerminal.h"
 #include "Interactables/IVDetentionChair.h"
 #include "Interactables/IVExitDoor.h"
 #include "Interactables/IVProps.h"
-#include "Styling/CoreStyle.h"
+#include "UObject/ConstructorHelpers.h"
 #include "UI/IVUIKit.h"
 
 namespace
@@ -106,6 +107,12 @@ namespace
 		}
 		return TEXT("E");
 	}
+}
+
+AIVMatchHUD::AIVMatchHUD()
+{
+	static ConstructorHelpers::FObjectFinder<UFont> Roboto(TEXT("/Engine/EngineFonts/Roboto.Roboto"));
+	TextFont = Roboto.Object;
 }
 
 void AIVMatchHUD::DrawHUD()
@@ -569,7 +576,7 @@ void AIVMatchHUD::DrawResult(const AIVGameState& Match, const AIVPlayerState& Ow
 
 void AIVMatchHUD::Label(const FString& Text, float X, float Y, int32 Size, const FLinearColor& Color, bool bCenter)
 {
-	const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Bold", FMath::Max(7.f, Size * Scale));
+	const FSlateFontInfo Font(TextFont, FMath::Max(7.f, Size * Scale), TEXT("Bold"));
 	FCanvasTextItem Item(FVector2D(X * Scale, Y * Scale), FText::FromString(Text), Font, Color);
 	Item.bCentreX = bCenter;
 	Item.EnableShadow(FLinearColor(0.f, 0.f, 0.f, 0.8f));

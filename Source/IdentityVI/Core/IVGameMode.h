@@ -31,6 +31,8 @@ public:
 	virtual void Logout(AController* Exiting) override;
 	virtual UClass* GetDefaultPawnClassForController_Implementation(AController* InController) override;
 	virtual AActor* ChoosePlayerStart_Implementation(AController* Player) override;
+	/** Never reuse the spot picked at login: teams were not known yet. */
+	virtual bool ShouldSpawnAtStartSpot(AController* Player) override { return false; }
 
 	void HandleTerminalCompleted(const AIVComputerTerminal* Terminal, const TArray<AIVPlayerState*>& Contributors);
 	void HandleStudentStateChanged(AIVStudentCharacter* Student, EIVStudentState NewState);

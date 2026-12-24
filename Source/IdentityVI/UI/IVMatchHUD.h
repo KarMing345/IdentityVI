@@ -9,6 +9,7 @@ class AIVCharacterBase;
 class AIVGameState;
 class AIVPlayerState;
 class AIVStudentCharacter;
+class UFont;
 
 /**
  * 对局 HUD 与结算画面，直接画在 Canvas 上，按 1080p 设计并随窗口高度缩放。
@@ -20,6 +21,7 @@ class IDENTITYVI_API AIVMatchHUD : public AHUD
 	GENERATED_BODY()
 
 public:
+	AIVMatchHUD();
 	virtual void DrawHUD() override;
 
 private:
@@ -50,6 +52,9 @@ private:
 	void Bar(float X, float Y, float Width, float Height, float Ratio, const FLinearColor& Color);
 	void Marker(const FVector& Location, const FString& Text, const FLinearColor& Color);
 	void AddToast(const FString& Text, const FLinearColor& Color);
+
+	/** Canvas only draws with a UFont; Slate style fonts are silently skipped. */
+	UPROPERTY() TObjectPtr<UFont> TextFont;
 
 	float Scale = 1.f;
 	float ViewWidth = 1920.f;	// 高度固定为 1080

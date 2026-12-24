@@ -3,8 +3,11 @@
 #include "Characters/IVStudentCharacter.h"
 #include "Characters/IVTeacherCharacter.h"
 #include "Components/BoxComponent.h"
+#include "Components/IVAbilityComponent.h"
+#include "Components/IVCalibrationComponent.h"
 #include "Components/IVInteractableComponent.h"
 #include "Components/IVInteractionComponent.h"
+#include "Components/IVNoiseComponent.h"
 #include "Components/IVStudentStatusComponent.h"
 #include "Core/IVGameState.h"
 #include "Core/IVPlayerController.h"
@@ -12,11 +15,14 @@
 #include "Data/IVMatchConfig.h"
 #include "Engine/Engine.h"
 #include "EngineUtils.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Interactables/IVComputerTerminal.h"
 #include "Interactables/IVDetentionChair.h"
 #include "Interactables/IVExitDoor.h"
 #include "Interactables/IVProps.h"
+#include "HAL/PlatformProcess.h"
 #include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "UnrealClient.h"
@@ -54,30 +60,18 @@ void UIVSmokeTest::Tick(float DeltaTime)
 	const double Now = World->GetTimeSeconds();
 	if (ExitTime > 0.0)
 	{
+		if (!bResultShot && Now > ExitTime - 2.0)
+		{
+			bResultShot = true;
+			Shot(TEXT("99_result"));
+		}
 		if (Now > ExitTime)
 		{
 			FPlatformMisc::RequestExit(false);
 		}
 		return;
 	}
-	float ShotSeconds = 0.f;
-	if (FParse::Value(FCommandLine::Get(), TEXT("IVShot="), ShotSeconds))
-	{
-		// 截图模式：不跑测试步骤，等着色器编译完后截一张带 HUD 的图
-		if (World->GetNetMode() != NM_Client && Match->GetPhase() == EIVMatchPhase::WaitingForPlayers)
-		{
-			AssignTestTeams(*Match);
-		}
-		if (FPlatformTime::Seconds() - GStartTime > ShotSeconds)
-		{
-			if (World->GetNetMode() != NM_Client)
-			{
-				FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Screenshots") / UEnum::GetValueAsString(Player->GetPlayerState<AIVPlayerState>()->GetTeam()).RightChop(9) + TEXT(".png"), true, false);
-			}
-			ExitTime = Now + 3.0;
-		}
-		return;
-	}
+	bMechanics = FParse::Param(FCommandLine::Get(), TEXT("IVMechanics"));
 	if (!bConfigApplied)
 	{
 		ApplyFastConfig(*Match);
@@ -87,7 +81,11 @@ void UIVSmokeTest::Tick(float DeltaTime)
 	{
 		TickServer(*Match);
 	}
-	if (Now >= NextAutopilotTime)
+	if (bMechanics)
+	{
+		TickOrders(*Player);
+	}
+	else if (Now >= NextAutopilotTime)
 	{
 		NextAutopilotTime = Now + 0.25;
 		TickAutopilot(*Player);
@@ -114,6 +112,15 @@ void UIVSmokeTest::ApplyFastConfig(const AIVGameState& Match) const
 	Config.HealSeconds = 1.f;
 	Config.AttackHitRecovery = 0.5f;
 	Config.AttackMissRecovery = 0.5f;
+	if (bMechanics)
+	{
+		Config.DecodeSeconds = 60.f;
+		Config.CalibrationMinInterval = 1.f;
+		Config.CalibrationMaxInterval = 1.2f;
+		Config.NoiseRunPerSecond = 50.f;
+		Config.SelfRecoverSeconds = 2.f;
+		Config.VentReopenSeconds = 2.f;
+	}
 }
 
 void UIVSmokeTest::TickAutopilot(AIVPlayerController& Player)
@@ -208,7 +215,19 @@ void UIVSmokeTest::TickServer(AIVGameState& Match)
 				Finish(TEXT("setup"));
 				return;
 			}
-			FParse::Param(FCommandLine::Get(), TEXT("IVTeacherWins")) ? BuildTeacherWinSteps() : BuildSteps();
+			if (bMechanics)
+			{
+				BuildMechanicsSteps();
+			}
+			else
+			{
+				FParse::Param(FCommandLine::Get(), TEXT("IVTeacherWins")) ? BuildTeacherWinSteps() : BuildSteps();
+			}
+			if (bFailed)
+			{
+				Finish(TEXT("scenario setup"));
+				return;
+			}
 			StepIndex = 0;
 			StepStartTime = Now;
 			Steps[0].Enter();
@@ -223,6 +242,7 @@ void UIVSmokeTest::TickServer(AIVGameState& Match)
 	if (Steps[StepIndex].IsDone())
 	{
 		UE_LOG(LogIV, Display, TEXT("SMOKE ok: %s (%.1fs)"), *Steps[StepIndex].Name, Now - StepStartTime);
+		Shot(FString::Printf(TEXT("%02d_%s"), StepIndex, *Steps[StepIndex].Name.Replace(TEXT(" "), TEXT("_")).Replace(TEXT(","), TEXT(""))));
 		if (++StepIndex == Steps.Num())
 		{
 			Finish(FString());
@@ -258,7 +278,9 @@ void UIVSmokeTest::CheckSetup()
 	Door = DoorIt ? *DoorIt : nullptr;
 
 	Expect(Teacher != nullptr, TEXT("one teacher spawned"));
-	Expect(Students.Num() == 2, TEXT("two students spawned"));
+	int32 WantedStudents = 2;
+	FParse::Value(FCommandLine::Get(), TEXT("IVStudents="), WantedStudents);
+	Expect(Students.Num() == WantedStudents, FString::Printf(TEXT("%d students spawned"), WantedStudents));
 	Expect(Chair && Door, TEXT("map has a chair and a door"));
 	Expect(Terminals.Num() == 5, TEXT("five terminals enabled"));
 	for (int32 A = 0; A < Terminals.Num(); ++A)
@@ -266,6 +288,14 @@ void UIVSmokeTest::CheckSetup()
 		for (int32 B = A + 1; B < Terminals.Num(); ++B)
 		{
 			Expect(Terminals[A]->GetDistanceTo(Terminals[B]) >= 1500.f, FString::Printf(TEXT("terminals %d and %d are 15 m apart"), A, B));
+		}
+	}
+	for (int32 A = 0; A < Students.Num(); ++A)
+	{
+		Expect(!Teacher || Students[A]->GetDistanceTo(Teacher) > 1000.f, FString::Printf(TEXT("student %d starts away from the teacher"), A + 1));
+		for (int32 B = A + 1; B < Students.Num(); ++B)
+		{
+			Expect(Students[A]->GetDistanceTo(Students[B]) > 1000.f, FString::Printf(TEXT("students %d and %d start apart"), A + 1, B + 1));
 		}
 	}
 	if (Teacher)
@@ -327,6 +357,12 @@ void UIVSmokeTest::BuildSteps()
 			[=] { return Terminal->IsCompleted() && Match->GetTerminalsCompleted() == Index + 1; } });
 	}
 
+	Steps.Add({ TEXT("bell rings and the teacher speeds up"), [] {},
+		[=, this]
+		{
+			const float Wanted = UIVMatchConfig::Get(this).TeacherSpeed * UIVMatchConfig::Get(this).BellSpeedMultiplier;
+			return Match->IsBellRinging() && FMath::IsNearlyEqual(Teacher->GetCharacterMovement()->MaxWalkSpeed, Wanted, 1.f);
+		} });
 	Steps.Add({ TEXT("wrong digit locks the door"),
 		[=, this]
 		{
@@ -338,12 +374,387 @@ void UIVSmokeTest::BuildSteps()
 	Steps.Add({ TEXT("first student escapes"),
 		[=, this] { PlaceNear(A, Door->GetEscapeZone()->GetComponentLocation(), 0.0); },
 		[=] { return StateOf(A) == EIVStudentState::Escaped && Match->GetPhase() == EIVMatchPhase::ExitPowered; } });
-	Steps.Add({ TEXT("second student escapes, match ends"),
-		[=, this] { PlaceNear(B, Door->GetEscapeZone()->GetComponentLocation(), 0.0); },
+	for (int32 Index = 1; Index < Students.Num(); ++Index)
+	{
+		AIVStudentCharacter* Next = Students[Index];
+		const bool bLast = Index == Students.Num() - 1;
+		Steps.Add({ FString::Printf(TEXT("student %d escapes%s"), Index + 1, bLast ? TEXT(", match ends") : TEXT("")),
+			[=, this] { PlaceNear(Next, Door->GetEscapeZone()->GetComponentLocation(), 0.0); },
+			[=]
+			{
+				const EIVMatchResult Wanted = Index == 1 ? EIVMatchResult::StudentWin : EIVMatchResult::StudentPerfect;
+				return StateOf(Next) == EIVStudentState::Escaped && Match->GetEscapedCount() == Index + 1
+					&& (Match->GetPhase() == EIVMatchPhase::Finished) == bLast && (!bLast || Match->GetResult() == Wanted);
+			} });
+	}
+}
+
+// ---------------------------------------------------------------- 新机制场景
+
+void UIVSmokeTest::BuildMechanicsSteps()
+{
+	AIVStudentCharacter* Scholar = FindStudent(EIVStudentRole::Scholar);
+	AIVStudentCharacter* Athlete = FindStudent(EIVStudentRole::Athlete);
+	AIVStudentCharacter* Monitor = FindStudent(EIVStudentRole::Monitor);
+	Expect(Scholar && Athlete && Monitor, TEXT("scholar, athlete and monitor are all in play"));
+	TActorIterator<AIVVaultPoint> VaultIt(GetWorld());
+	AIVVaultPoint* Vault = VaultIt ? *VaultIt : nullptr;
+	Expect(Vault != nullptr, TEXT("map has a vault point"));
+	AIVComputerTerminal* Terminal = Terminals[0];
+	AIVComputerTerminal* Second = Terminals[1];
+	const FVector TeacherHome = Teacher->GetActorLocation();
+	FVector Lane = FVector::ZeroVector;
+	Expect(FindLane(TeacherHome, Lane), TEXT("found an open lane to run in"));
+	if (bFailed)
+	{
+		return;
+	}
+
+	const AIVGameState* Match = GetWorld()->GetGameState<AIVGameState>();
+	const auto SpeedIs = [](const AIVCharacterBase* Character, float Wanted) { return FMath::IsNearlyEqual(Character->GetCharacterMovement()->MaxWalkSpeed, Wanted, 1.f); };
+	const auto Config = [this]() -> UIVMatchConfig& { return const_cast<UIVMatchConfig&>(UIVMatchConfig::Get(this)); };
+	const auto OpenVent = [this]() -> AIVVent*
+	{
+		for (AIVVent* Vent : TActorRange<AIVVent>(GetWorld()))
+		{
+			if (Vent->IsOpen())
+			{
+				return Vent;
+			}
+		}
+		return nullptr;
+	};
+	// 每帧比较破解进度：校准的奖罚是一次性的跳变，比正常增长大得多
+	const auto Track = [=, this]
+	{
+		const float Progress = Terminal->GetInteractable()->GetProgress();
+		LargestGain = FMath::Max(LargestGain, Progress - LastProgress);
+		LargestLoss = FMath::Max(LargestLoss, LastProgress - Progress);
+		LastProgress = Progress;
+	};
+	const auto ResetTrack = [=, this]
+	{
+		LastProgress = Terminal->GetInteractable()->GetProgress();
+		LargestGain = LargestLoss = 0.f;
+	};
+
+	Steps.Add({ TEXT("perfect calibration gives bonus progress"),
+		[=, this]
+		{
+			PlaceNear(Scholar, Terminal->GetActorLocation(), 130.0);
+			ResetTrack();
+			GiveOrders(TEXT("Scholar=Interact,CalibPerfect"));
+		},
+		[=, this] { Track(); return LargestGain > 0.015f; } });
+	Steps.Add({ TEXT("missed calibration costs progress and pauses"),
+		[=, this] { ResetTrack(); GiveOrders(TEXT("Scholar=Interact,CalibMiss")); },
+		[=, this] { Track(); return LargestLoss > 0.01f && Scholar->GetCalibration()->IsPaused() && TeacherSaw(EIVRevealReason::CalibrationFailed); } });
+	Steps.Add({ TEXT("ignored calibration counts as a miss"),
+		[=, this] { ResetTrack(); GiveOrders(TEXT("Scholar=Interact")); },
+		[=, this] { Track(); return LargestLoss > 0.01f && GetWorld()->GetTimeSeconds() - StepStartTime > 2.0; } });
+	Steps.Add({ TEXT("letting go during calibration counts as a miss"),
+		[=, this] { ResetTrack(); GiveOrders(TEXT("Scholar=Interact,CalibDodge")); },
+		[=, this] { Track(); return LargestLoss > 0.01f && !Scholar->GetInteraction()->GetActiveTarget(); } });
+	Steps.Add({ TEXT("focus doubles the calibration zone"),
+		[=, this] { GiveOrders(TEXT("Scholar=Ability0,Interact,CalibPerfect")); },
 		[=]
 		{
-			return Match->GetPhase() == EIVMatchPhase::Finished && Match->GetEscapedCount() == 2 && Match->GetResult() == EIVMatchResult::StudentWin;
+			return Scholar->GetAbilities()->GetCooldownRemaining(0) > 0.f
+				&& FMath::IsNearlyEqual(Scholar->GetCalibration()->GetZoneSize(), Config().CalibrationZoneSize * 2.f, 0.001f);
 		} });
+	Steps.Add({ TEXT("two terminals finish"),
+		[=, this]
+		{
+			Config().DecodeSeconds = 1.f;
+			PlaceNear(Monitor, Second->GetActorLocation(), 130.0);
+			GiveOrders(TEXT("Scholar=Interact,CalibPerfect;Monitor=Interact,CalibPerfect"));
+		},
+		[=] { return Terminal->IsCompleted() && Second->IsCompleted() && !OpenVent(); } });
+
+	Steps.Add({ TEXT("running fills noise and reveals the runner"),
+		[=, this]
+		{
+			PeakNoise = 0.f;
+			PlaceNear(Athlete, Lane, 0.0);
+			GiveOrders(TEXT("Athlete=Run"));
+		},
+		[=, this]
+		{
+			const float Noise = Athlete->GetNoise()->GetNoiseRatio();
+			PeakNoise = FMath::Max(PeakNoise, Noise);
+			return PeakNoise > 0.8f && Noise < 0.3f && TeacherSaw(EIVRevealReason::Noise);
+		} });
+	Steps.Add({ TEXT("sprint speeds the athlete up"),
+		[=, this] { GiveOrders(TEXT("Athlete=Run,Ability0")); },
+		[=] { return SpeedIs(Athlete, Config().StudentRunSpeed * 1.3f) && Athlete->GetVelocity().Size2D() > 460.0; } });
+	Steps.Add({ TEXT("cover speeds a teammate up"),
+		[=, this]
+		{
+			PlaceNear(Athlete, Lane, 0.0);
+			PlaceNear(Monitor, Lane, 200.0);
+			GiveOrders(TEXT("Athlete=Run;Monitor=Ability0"));
+		},
+		[=] { return SpeedIs(Athlete, Config().StudentRunSpeed * 1.2f); } });
+	Steps.Add({ TEXT("teacher uses both abilities"),
+		[=, this]
+		{
+			PlaceNear(Monitor, Second->GetActorLocation(), 130.0);
+			PlaceNear(Athlete, Lane, 0.0);
+			PlaceNear(Teacher, Lane + FVector(600.0, 0.0, 0.0), 0.0);
+			GiveOrders(TEXT("Athlete=Run;Teacher=Aim,Ability0,Ability1"));
+		},
+		[=, this]
+		{
+			return SpeedIs(Athlete, Config().StudentRunSpeed * 0.65f) && Teacher->GetAbilities()->GetCooldownRemaining(0) > 0.f
+				&& TeacherSaw(EIVRevealReason::RollCall);
+		} });
+
+	Steps.Add({ TEXT("runner stops"), [this] { GiveOrders(TEXT("Athlete=")); },
+		[=, this] { return Athlete->GetVelocity().IsNearlyZero() && GetWorld()->GetTimeSeconds() - StepStartTime > 0.5; } });
+	Steps.Add({ TEXT("three vaults block the vault point"),
+		[=, this]
+		{
+			PlaceNear(Teacher, TeacherHome, 0.0);
+			PlaceNear(Athlete, Vault->GetActorLocation() + Vault->GetActorForwardVector() * 100.0, 0.0);
+			GiveOrders(TEXT("Athlete=Interact"));
+		},
+		[=] { return Athlete->IsVaultBlocked(Vault) && FVector::DotProduct(Athlete->GetActorLocation() - Vault->GetActorLocation(), Vault->GetActorForwardVector()) < -50.0; } });
+	Steps.Add({ TEXT("downed student recovers to the limit only"),
+		[=, this]
+		{
+			GiveOrders(TEXT("Athlete="));
+			PlaceNear(Athlete, Lane, 0.0);
+			Athlete->GetStatus()->ApplyHit();
+			Athlete->GetStatus()->ApplyHit();
+		},
+		[=, this]
+		{
+			const float Progress = Athlete->GetHealTarget()->GetProgress();
+			return Athlete->GetStatus()->GetState() == EIVStudentState::Downed && GetWorld()->GetTimeSeconds() - StepStartTime > 4.0
+				&& FMath::IsNearlyEqual(Progress, Config().SelfRecoverMax, 0.01f);
+		} });
+	Steps.Add({ TEXT("teammate helps the downed student up"),
+		[=, this] { PlaceNear(Monitor, Athlete->GetActorLocation(), 110.0); GiveOrders(TEXT("Monitor=Interact")); },
+		[=] { return IV::IsActiveState(Athlete->GetStatus()->GetState()); } });
+
+	Steps.Add({ TEXT("vent opens for the last student"),
+		[=, this]
+		{
+			GiveOrders(TEXT("Monitor="));
+			Athlete->GetStatus()->TrySetState(EIVStudentState::Eliminated);
+			Monitor->GetStatus()->TrySetState(EIVStudentState::Eliminated);
+		},
+		[=, this]
+		{
+			// 多等两秒，让出局的客户端切到观战镜头
+			return OpenVent() && GetWorld()->GetTimeSeconds() - StepStartTime > 2.0;
+		} });
+	TSharedRef<TWeakObjectPtr<AIVVent>> First = MakeShared<TWeakObjectPtr<AIVVent>>();
+	Steps.Add({ TEXT("teacher shuts the vent"),
+		[=, this]
+		{
+			*First = OpenVent();
+			PlaceNear(Teacher, OpenVent()->GetActorLocation(), 120.0);
+			GiveOrders(TEXT("Teacher=Interact"));
+		},
+		[=] { return !First->Get()->IsOpen(); } });
+	Steps.Add({ TEXT("another vent opens later"),
+		[=, this] { GiveOrders(TEXT("Teacher=")); PlaceNear(Teacher, TeacherHome, 0.0); },
+		[=] { return OpenVent() && OpenVent() != First->Get(); } });
+	Steps.Add({ TEXT("last student escapes through the vent"),
+		[=, this] { PlaceNear(Scholar, OpenVent()->GetActorLocation(), 120.0); GiveOrders(TEXT("Scholar=Interact")); },
+		[=]
+		{
+			return Scholar->GetStatus()->GetState() == EIVStudentState::Escaped && Match->GetPhase() == EIVMatchPhase::Finished
+				&& Match->GetResult() == EIVMatchResult::TeacherWin;
+		} });
+}
+
+AIVStudentCharacter* UIVSmokeTest::FindStudent(EIVStudentRole Role) const
+{
+	const TObjectPtr<AIVStudentCharacter>* Found = Students.FindByPredicate([Role](const AIVStudentCharacter* Student)
+	{
+		const AIVPlayerState* State = Student->GetPlayerState<AIVPlayerState>();
+		return State && State->GetStudentRole() == Role;
+	});
+	return Found ? Found->Get() : nullptr;
+}
+
+bool UIVSmokeTest::TeacherSaw(EIVRevealReason Reason) const
+{
+	const AIVPlayerController* Controller = Teacher->GetController<AIVPlayerController>();
+	return Controller && (!Controller->IsLocalController()
+		|| Controller->GetRevealMarkers().ContainsByPredicate([Reason](const FIVRevealMarker& Marker) { return Marker.Reason == Reason; }));
+}
+
+bool UIVSmokeTest::FindLane(const FVector& AwayFrom, FVector& OutMiddle) const
+{
+	constexpr double HalfLength = 750.0;
+	const FCollisionShape Shape = FCollisionShape::MakeCapsule(50.f, 85.f);
+	for (double Y = 150.0; Y < 4400.0; Y += 50.0)
+	{
+		for (double X = 900.0; X < 5100.0; X += 100.0)
+		{
+			const FVector Middle(X, Y, 100.0);
+			if (FVector::Dist2D(Middle, AwayFrom) > 2000.0
+				&& !GetWorld()->SweepTestByChannel(Middle - FVector(HalfLength, 0.0, 0.0), Middle + FVector(HalfLength, 0.0, 0.0), FQuat::Identity, ECC_Pawn, Shape))
+			{
+				OutMiddle = Middle;
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+void UIVSmokeTest::GiveOrders(const FString& Orders)
+{
+	FString Path;
+	FParse::Value(FCommandLine::Get(), TEXT("IVOrders="), Path);
+	bool bSaved = false;
+	for (int32 Try = 0; Try < 50 && !bSaved; ++Try)
+	{
+		bSaved = FFileHelper::SaveStringToFile(Orders + TEXT(";END"), *Path);
+		if (!bSaved)
+		{
+			FPlatformProcess::Sleep(0.01f);	// 别的进程正好在读
+		}
+	}
+	Expect(bSaved, TEXT("orders written: ") + Orders);
+}
+
+void UIVSmokeTest::TickOrders(AIVPlayerController& Player)
+{
+	const AIVPlayerState* Own = Player.GetPlayerState<AIVPlayerState>();
+	const AIVGameState* Match = GetWorld()->GetGameState<AIVGameState>();
+	AIVCharacterBase* Character = Player.GetPawn<AIVCharacterBase>();
+	if (!Own || !Match->IsPlayPhase())
+	{
+		return;
+	}
+	for (const FIVRevealMarker& Marker : Player.GetRevealMarkers())
+	{
+		bool bKnown = false;
+		LoggedReasons.Add(static_cast<uint8>(Marker.Reason), &bKnown);
+		if (!bKnown)
+		{
+			UE_LOG(LogIV, Display, TEXT("SMOKE LOCAL reveal %s"), *UEnum::GetValueAsString(Marker.Reason));
+		}
+	}
+	if (!bSpectateLogged && IV::IsFinalState(Own->GetStudentState()) && Player.GetViewTarget() != Character && Cast<AIVStudentCharacter>(Player.GetViewTarget()))
+	{
+		bSpectateLogged = true;
+		UE_LOG(LogIV, Display, TEXT("SMOKE LOCAL spectating a teammate"));
+	}
+
+	const double Now = GetWorld()->GetTimeSeconds();
+	const bool bSlowTick = Now >= NextOrderTime;
+	if (bSlowTick)
+	{
+		NextOrderTime = Now + 0.1;
+		FString Path;
+		FString Text;
+		if (FParse::Value(FCommandLine::Get(), TEXT("IVOrders="), Path) && FFileHelper::LoadFileToString(Text, *Path, FFileHelper::EHashOptions::None, FILEREAD_AllowWrite | FILEREAD_Silent)
+			&& Text.EndsWith(TEXT(";END")))
+		{
+			const FString Key = (Own->GetTeam() == EIVTeam::Teacher ? FString(TEXT("Teacher")) : UEnum::GetValueAsString(Own->GetStudentRole()).RightChop(16)) + TEXT("=");
+			FString NewOrders;
+			TArray<FString> Parts;
+			Text.ParseIntoArray(Parts, TEXT(";"));
+			for (const FString& Part : Parts)
+			{
+				if (Part.StartsWith(Key))
+				{
+					NewOrders = Part.RightChop(Key.Len());
+				}
+			}
+			if (NewOrders != OwnOrders)
+			{
+				OwnOrders = NewOrders;
+				bDodged = false;
+			}
+		}
+	}
+	if (!Character || !Character->CanAct())
+	{
+		return;
+	}
+	const auto Has = [this](const TCHAR* Order) { return OwnOrders.Contains(Order); };
+
+	if (Has(TEXT("Run")))
+	{
+		Character->AddMovementInput(FVector(FMath::Fmod(Now, 2.4) < 1.2 ? 1.0 : -1.0, 0.0, 0.0));
+	}
+	if (Has(TEXT("Aim")))
+	{
+		const AIVStudentCharacter* Nearest = nullptr;
+		for (const AIVStudentCharacter* Student : TActorRange<AIVStudentCharacter>(GetWorld()))
+		{
+			if (!Nearest || Student->GetDistanceTo(Character) < Nearest->GetDistanceTo(Character))
+			{
+				Nearest = Student;
+			}
+		}
+		if (Nearest)
+		{
+			Player.SetControlRotation(FRotator(0.0, (Nearest->GetActorLocation() - Character->GetActorLocation()).Rotation().Yaw, 0.0));
+		}
+	}
+	if (const AIVStudentCharacter* Student = Cast<AIVStudentCharacter>(Character); Student && Student->GetCalibration()->IsActive())
+	{
+		UIVCalibrationComponent* Calibration = Student->GetCalibration();
+		if (!bCalibrationShot && Calibration->GetPointer() > 0.2f)
+		{
+			bCalibrationShot = true;
+			Shot(TEXT("calibration"));
+		}
+		if (Has(TEXT("CalibPerfect")) && Calibration->GetPointer() >= Calibration->GetZoneStart() + Calibration->GetZoneSize() * 0.5f)
+		{
+			Calibration->Submit();
+		}
+		else if (Has(TEXT("CalibMiss")) && Calibration->GetPointer() > 0.1f)
+		{
+			Calibration->Submit();
+		}
+		else if (Has(TEXT("CalibDodge")) && !bDodged && Calibration->GetPointer() > 0.1f)
+		{
+			bDodged = true;
+			Character->GetInteraction()->RequestStop();
+		}
+	}
+	if (!bSlowTick)
+	{
+		return;
+	}
+	if (Has(TEXT("Ability0")) && Character->GetAbilities()->GetCooldownRemaining(0) <= 0.f)
+	{
+		Character->GetAbilities()->ServerActivate(0);
+	}
+	if (Has(TEXT("Ability1")) && Character->GetAbilities()->GetCooldownRemaining(1) <= 0.f)
+	{
+		Character->GetAbilities()->ServerActivate(1);
+	}
+	UIVInteractionComponent* Interaction = Character->GetInteraction();
+	if (Has(TEXT("Interact")) && !bDodged)
+	{
+		if (!Interaction->GetActiveTarget() && Interaction->FindBestTarget())
+		{
+			Interaction->RequestStart();
+		}
+	}
+	else if (Interaction->GetActiveTarget())
+	{
+		Interaction->RequestStop();
+	}
+}
+
+void UIVSmokeTest::Shot(const FString& Name) const
+{
+	FString Folder;
+	if (FParse::Value(FCommandLine::Get(), TEXT("IVShots="), Folder))
+	{
+		FScreenshotRequest::RequestScreenshot(Folder / Name + TEXT(".png"), true, false);
+	}
 }
 
 void UIVSmokeTest::BuildTeacherWinSteps()

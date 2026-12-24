@@ -316,7 +316,10 @@ def make_map(mats, bps):
             light = spawn(unreal.PointLight, x, y, HEIGHT - 60, 0, f"Light_{ix}{iy}", "Lighting")
             component = light.point_light_component
             component.set_mobility(unreal.ComponentMobility.MOVABLE)
-            component.set_editor_property("intensity", 2500.0)
+            # Even, soft light: inverse-square falloff burns white spots into a ceiling this low.
+            component.set_editor_property("use_inverse_squared_falloff", False)
+            component.set_editor_property("light_falloff_exponent", 2.0)
+            component.set_editor_property("intensity", 6.0)
             component.set_editor_property("attenuation_radius", 1100.0)
             component.set_editor_property("light_color", unreal.Color(r=255, g=214, b=160, a=255))
             component.set_editor_property("cast_shadows", False)
@@ -344,6 +347,15 @@ def make_map(mats, bps):
     sun.set_actor_rotation(unreal.Rotator(roll=0, pitch=-55, yaw=35), False)
     sun.light_component.set_mobility(unreal.ComponentMobility.MOVABLE)
     sun.light_component.set_editor_property("intensity", 4.0)
+    # Fixed exposure, so brightness never pumps while the camera moves.
+    volume = spawn(unreal.PostProcessVolume, 0, 0, 0, 0, "Exposure", "Lighting")
+    volume.set_editor_property("unbound", True)
+    settings = volume.get_editor_property("settings")
+    for name, value in (("auto_exposure_method", unreal.AutoExposureMethod.AEM_MANUAL), ("auto_exposure_bias", 1.5),
+                        ("auto_exposure_apply_physical_camera_exposure", False)):
+        settings.set_editor_property("override_" + name, True)
+        settings.set_editor_property(name, value)
+    volume.set_editor_property("settings", settings)
     sky = spawn(unreal.SkyLight, 0, 0, 1000, 0, "Sky", "Lighting")
     sky.light_component.set_mobility(unreal.ComponentMobility.MOVABLE)
     sky.light_component.set_editor_property("real_time_capture", True)

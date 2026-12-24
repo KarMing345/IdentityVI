@@ -25,7 +25,8 @@ if ($code -ne 0) { exit $code }
 Copy-Item (Join-Path $PSScriptRoot 'HowToPlay.txt') "$Output\Windows\HowToPlay.txt" -Force
 if (-not $SkipZip) {
 	# tar is much faster than Compress-Archive and has no 2 GB limit
-	& tar.exe -a -c -f "$Output\IdentityVI_Windows.zip" -C $Output Windows
+	# Saved holds settings and logs from playing on this PC; never ship it.
+	& tar.exe -a -c --exclude "Windows/IdentityVI/Saved" -f "$Output\IdentityVI_Windows.zip" -C $Output Windows
 	if ($LASTEXITCODE -ne 0) { "zip failed"; exit 1 }
 }
 Get-ChildItem $Output -Filter *.zip | ForEach-Object { "$($_.FullName) $([math]::Round($_.Length/1MB)) MB" }
