@@ -1,0 +1,57 @@
+#include "Core/IVGameState.h"
+
+#include "Data/IVMatchConfig.h"
+#include "Net/UnrealNetwork.h"
+
+void AIVGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(AIVGameState, MatchConfig);
+	DOREPLIFETIME(AIVGameState, Phase);
+	DOREPLIFETIME(AIVGameState, Result);
+	DOREPLIFETIME(AIVGameState, TerminalsCompleted);
+	DOREPLIFETIME(AIVGameState, EscapedCount);
+	DOREPLIFETIME(AIVGameState, MatchEndServerTime);
+}
+
+float AIVGameState::GetRemainingSeconds() const
+{
+	if (MatchEndServerTime <= 0.0 || Phase == EIVMatchPhase::Finished)
+	{
+		return 0.f;
+	}
+	return FMath::Max(0.f, static_cast<float>(MatchEndServerTime - GetServerWorldTimeSeconds()));
+}
+
+void AIVGameState::SetPhase(EIVMatchPhase InPhase)
+{
+	if (Phase != InPhase)
+	{
+		UE_LOG(LogIV, Log, TEXT("Phase: %s -> %s"), *UEnum::GetValueAsString(Phase), *UEnum::GetValueAsString(InPhase));
+		Phase = InPhase;
+		OnRep_MatchInfo();
+	}
+}
+
+void AIVGameState::AddCompletedTerminal()
+{
+	++TerminalsCompleted;
+	OnRep_MatchInfo();
+}
+
+void AIVGameState::AddEscaped()
+{
+	++EscapedCount;
+	OnRep_MatchInfo();
+}
+
+void AIVGameState::SetResult(EIVMatchResult InResult)
+{
+	Result = InResult;
+	OnRep_MatchInfo();
+}
+
+void AIVGameState::OnRep_MatchInfo()
+{
+	OnMatchInfoChanged.Broadcast();
+}

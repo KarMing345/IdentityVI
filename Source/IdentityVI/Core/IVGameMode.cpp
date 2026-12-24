@@ -1,0 +1,377 @@
+#include "Core/IVGameMode.h"
+
+#include "Characters/IVStudentCharacter.h"
+#include "Characters/IVTeacherCharacter.h"
+#include "Components/IVStudentStatusComponent.h"
+#include "Core/IVGameState.h"
+#include "Core/IVPlayerController.h"
+#include "Core/IVPlayerState.h"
+#include "Data/IVMatchConfig.h"
+#include "EngineUtils.h"
+#include "GameFramework/PlayerStart.h"
+#include "Interactables/IVComputerTerminal.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/PackageName.h"
+#include "TimerManager.h"
+
+AIVGameMode::AIVGameMode()
+{
+	bUseSeamlessTravel = true;
+	GameStateClass = AIVGameState::StaticClass();
+	PlayerStateClass = AIVPlayerState::StaticClass();
+	PlayerControllerClass = AIVPlayerController::StaticClass();
+	TeacherClass = AIVTeacherCharacter::StaticClass();
+	StudentClass = AIVStudentCharacter::StaticClass();
+}
+
+void AIVGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
+{
+	Super::InitGame(MapName, Options, ErrorMessage);
+#if !UE_BUILD_SHIPPING
+	RequiredPlayers = FMath::Max(1, UGameplayStatics::GetIntOption(Options, TEXT("DevPlayers"), RequiredPlayers));
+#endif
+}
+
+void AIVGameMode::InitGameState()
+{
+	Super::InitGameState();
+	GetIVGameState()->SetMatchConfig(MatchConfig);
+}
+
+void AIVGameMode::PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage)
+{
+	Super::PreLogin(Options, Address, UniqueId, ErrorMessage);
+	if (ErrorMessage.IsEmpty() && (HasMatchStarted() || GetNumPlayers() >= RequiredPlayers))
+	{
+		ErrorMessage = TEXT("MatchInProgress");
+	}
+}
+
+bool AIVGameMode::ReadyToStartMatch_Implementation()
+{
+	// NumPlayers 不含还在加载地图的玩家，所以会自然等到全员进场
+	return GetMatchState() == MatchState::WaitingToStart && NumPlayers >= RequiredPlayers;
+}
+
+void AIVGameMode::HandleMatchHasStarted()
+{
+	// 必须先定好阵营，Super 会为每个玩家生成角色
+	AssignMissingTeams();
+	GeneratePassword();
+	SelectTerminals();
+
+	const UIVMatchConfig& Config = UIVMatchConfig::Get(this);
+	GetIVGameState()->SetPhase(EIVMatchPhase::Preparing);
+
+	Super::HandleMatchHasStarted();
+
+	if (AIVTeacherCharacter* Teacher = GetTeacher())
+	{
+		Teacher->ApplySpeedModifier(0.f, Config.PrepareSeconds);
+	}
+	GetWorldTimerManager().SetTimer(PhaseTimer, this, &AIVGameMode::BeginDecoding, Config.PrepareSeconds, false);
+}
+
+void AIVGameMode::BeginDecoding()
+{
+	const float MatchSeconds = UIVMatchConfig::Get(this).MatchSeconds;
+	AIVGameState* State = GetIVGameState();
+	if (State->GetPhase() != EIVMatchPhase::Preparing)
+	{
+		return;
+	}
+	State->SetMatchEndTime(State->GetServerWorldTimeSeconds() + MatchSeconds);
+	State->SetPhase(EIVMatchPhase::Decoding);
+	GetWorldTimerManager().SetTimer(MatchTimer, this, &AIVGameMode::HandleTimeUp, MatchSeconds, false);
+}
+
+void AIVGameMode::AssignMissingTeams()
+{
+	// 正常流程由大厅选好；直接打开地图测试时在这里补上
+	bool bHasTeacher = false;
+	for (const APlayerState* Player : GameState->PlayerArray)
+	{
+		const AIVPlayerState* State = Cast<AIVPlayerState>(Player);
+		bHasTeacher |= State && State->GetTeam() == EIVTeam::Teacher;
+	}
+	for (APlayerState* Player : GameState->PlayerArray)
+	{
+		AIVPlayerState* State = Cast<AIVPlayerState>(Player);
+		if (State && State->GetTeam() == EIVTeam::None)
+		{
+			State->SetTeamAndRole(bHasTeacher ? EIVTeam::Student : EIVTeam::Teacher, EIVStudentRole::None);
+			bHasTeacher = true;
+		}
+	}
+}
+
+void AIVGameMode::GeneratePassword()
+{
+	const int32 Length = UIVMatchConfig::Get(this).TerminalCount;
+	Password.Reset(Length);
+	for (int32 Index = 0; Index < Length; ++Index)
+	{
+		Password.Add(FMath::RandRange(0, 9));
+	}
+	for (APlayerState* Player : GameState->PlayerArray)
+	{
+		AIVPlayerState* State = Cast<AIVPlayerState>(Player);
+		if (State && State->GetTeam() == EIVTeam::Student)
+		{
+			State->InitDigits(Length);
+		}
+	}
+}
+
+void AIVGameMode::SelectTerminals()
+{
+	const UIVMatchConfig& Config = UIVMatchConfig::Get(this);
+	TArray<AIVComputerTerminal*> Candidates;
+	for (AIVComputerTerminal* Terminal : TActorRange<AIVComputerTerminal>(GetWorld()))
+	{
+		Terminal->SetEnabledForMatch(false);
+		Candidates.Add(Terminal);
+	}
+
+	// 反复洗牌并贪心挑选；一次可能挑不满，所以多试几次，保留最好的结果
+	constexpr int32 MaxAttempts = 100;
+	const double MinDistanceSquared = FMath::Square(static_cast<double>(Config.TerminalMinDistance));
+	TArray<AIVComputerTerminal*> Best;
+	for (int32 Attempt = 0; Attempt < MaxAttempts && Best.Num() < Config.TerminalCount; ++Attempt)
+	{
+		for (int32 Index = Candidates.Num() - 1; Index > 0; --Index)
+		{
+			Candidates.Swap(Index, FMath::RandRange(0, Index));
+		}
+		TArray<AIVComputerTerminal*> Picked;
+		for (AIVComputerTerminal* Candidate : Candidates)
+		{
+			const bool bFarEnough = !Picked.ContainsByPredicate([&](const AIVComputerTerminal* Other)
+			{
+				return FVector::DistSquared(Candidate->GetActorLocation(), Other->GetActorLocation()) < MinDistanceSquared;
+			});
+			if (bFarEnough && Picked.Num() < Config.TerminalCount)
+			{
+				Picked.Add(Candidate);
+			}
+		}
+		if (Picked.Num() > Best.Num())
+		{
+			Best = MoveTemp(Picked);
+		}
+	}
+
+	if (Best.Num() < Config.TerminalCount)
+	{
+		UE_LOG(LogIV, Error, TEXT("Only %d of %d terminals could be placed at least %.0f cm apart. Add or spread out terminals in the map."),
+			Best.Num(), Config.TerminalCount, Config.TerminalMinDistance);
+	}
+
+	ActiveTerminals.Reset();
+	for (AIVComputerTerminal* Terminal : Best)
+	{
+		Terminal->SetEnabledForMatch(true);
+		ActiveTerminals.Add(Terminal);
+	}
+}
+
+UClass* AIVGameMode::GetDefaultPawnClassForController_Implementation(AController* InController)
+{
+	const AIVPlayerState* State = InController ? InController->GetPlayerState<AIVPlayerState>() : nullptr;
+	if (State && State->GetTeam() == EIVTeam::Teacher)
+	{
+		return TeacherClass;
+	}
+	return StudentClass;
+}
+
+AActor* AIVGameMode::ChoosePlayerStart_Implementation(AController* Player)
+{
+	// 地图里的 PlayerStart 用 PlayerStartTag 区分："Teacher" 或 "Student"
+	const AIVPlayerState* State = Player ? Player->GetPlayerState<AIVPlayerState>() : nullptr;
+	const FName WantedTag = State && State->GetTeam() == EIVTeam::Teacher ? FName(TEXT("Teacher")) : FName(TEXT("Student"));
+
+	TArray<APlayerStart*> Free;
+	for (APlayerStart* Start : TActorRange<APlayerStart>(GetWorld()))
+	{
+		if (Start->PlayerStartTag == WantedTag && !UsedPlayerStarts.Contains(Start))
+		{
+			Free.Add(Start);
+		}
+	}
+	if (Free.IsEmpty())
+	{
+		return Super::ChoosePlayerStart_Implementation(Player);
+	}
+	APlayerStart* Chosen = Free[FMath::RandRange(0, Free.Num() - 1)];
+	UsedPlayerStarts.Add(Chosen);
+	return Chosen;
+}
+
+void AIVGameMode::HandleTerminalCompleted(const AIVComputerTerminal* Terminal, const TArray<AIVPlayerState*>& Contributors)
+{
+	const int32 Index = ActiveTerminals.IndexOfByKey(Terminal);
+	if (!Password.IsValidIndex(Index))
+	{
+		return;
+	}
+	for (APlayerState* Player : GameState->PlayerArray)
+	{
+		AIVPlayerState* State = Cast<AIVPlayerState>(Player);
+		if (State && State->GetTeam() == EIVTeam::Student)
+		{
+			State->RevealDigit(Index, Password[Index]);
+		}
+	}
+	for (AIVPlayerState* Contributor : Contributors)
+	{
+		++Contributor->EditStats().TerminalsCompleted;
+	}
+
+	AIVGameState* State = GetIVGameState();
+	State->AddCompletedTerminal();
+	if (State->GetPhase() == EIVMatchPhase::Decoding && State->GetTerminalsCompleted() >= UIVMatchConfig::Get(this).MinDigitsToAttempt)
+	{
+		State->SetPhase(EIVMatchPhase::ExitPowered);
+	}
+}
+
+bool AIVGameMode::IsPasswordDigitCorrect(int32 Index, int32 Digit) const
+{
+	return Password.IsValidIndex(Index) && Password[Index] == Digit;
+}
+
+void AIVGameMode::HandleStudentStateChanged(AIVStudentCharacter* Student, EIVStudentState NewState)
+{
+	if (AIVPlayerState* State = Student->GetPlayerState<AIVPlayerState>())
+	{
+		State->SetStudentState(NewState);
+	}
+	if (NewState == EIVStudentState::Escaped)
+	{
+		GetIVGameState()->AddEscaped();
+	}
+	CheckEndConditions();
+}
+
+void AIVGameMode::CheckEndConditions(const APlayerState* Leaving)
+{
+	AIVGameState* State = GetIVGameState();
+	if (bEliminatingRemaining || !HasMatchStarted() || State->GetPhase() == EIVMatchPhase::Finished)
+	{
+		return;
+	}
+
+	int32 Remaining = 0;
+	int32 Active = 0;
+	for (const APlayerState* Player : State->PlayerArray)
+	{
+		const AIVPlayerState* Student = Cast<AIVPlayerState>(Player);
+		if (Student && Student != Leaving && Student->GetTeam() == EIVTeam::Student)
+		{
+			Remaining += !IV::IsFinalState(Student->GetStudentState());
+			Active += IV::IsActiveState(Student->GetStudentState());
+		}
+	}
+
+	if (Active == 0)
+	{
+		// 没有人能救人了，不必空等
+		if (Remaining > 0)
+		{
+			EliminateRemainingStudents();
+		}
+		FinishMatch(CalculateResult(State->GetEscapedCount()));
+	}
+	// TODO(M5)：Remaining == 1 且已破解至少 2 台时，打开一个随机通风口
+}
+
+void AIVGameMode::EliminateRemainingStudents()
+{
+	TGuardValue<bool> Guard(bEliminatingRemaining, true);
+	for (AIVStudentCharacter* Student : TActorRange<AIVStudentCharacter>(GetWorld()))
+	{
+		Student->GetStatus()->TrySetState(EIVStudentState::Eliminated);
+	}
+}
+
+void AIVGameMode::HandleTimeUp()
+{
+	EliminateRemainingStudents();
+	FinishMatch(CalculateResult(GetIVGameState()->GetEscapedCount()));
+}
+
+EIVMatchResult AIVGameMode::CalculateResult(int32 EscapedCount)
+{
+	switch (EscapedCount)
+	{
+	case 0: return EIVMatchResult::TeacherPerfect;
+	case 1: return EIVMatchResult::TeacherWin;
+	case 2: return EIVMatchResult::StudentWin;
+	default: return EIVMatchResult::StudentPerfect;
+	}
+}
+
+void AIVGameMode::FinishMatch(EIVMatchResult Result)
+{
+	AIVGameState* State = GetIVGameState();
+	if (State->GetPhase() == EIVMatchPhase::Finished)
+	{
+		return;
+	}
+	GetWorldTimerManager().ClearTimer(MatchTimer);
+	State->SetResult(Result);
+	State->SetPhase(EIVMatchPhase::Finished);
+	EndMatch();
+	GetWorldTimerManager().SetTimer(PhaseTimer, this, &AIVGameMode::ReturnToLobby, UIVMatchConfig::Get(this).ResultSeconds, false);
+}
+
+void AIVGameMode::ReturnToLobby()
+{
+	if (FPackageName::DoesPackageExist(LobbyMapPath))
+	{
+		GetWorld()->ServerTravel(LobbyMapPath + TEXT("?listen"));
+	}
+	else
+	{
+		UE_LOG(LogIV, Warning, TEXT("Lobby map %s does not exist yet; restarting the current map."), *LobbyMapPath);
+		RestartGame();
+	}
+}
+
+void AIVGameMode::Logout(AController* Exiting)
+{
+	const AIVPlayerState* State = Exiting ? Exiting->GetPlayerState<AIVPlayerState>() : nullptr;
+	if (State && HasMatchStarted() && !GetWorld()->bIsTearingDown)
+	{
+		if (State->GetTeam() == EIVTeam::Teacher)
+		{
+			FinishMatch(EIVMatchResult::Aborted);
+		}
+		else
+		{
+			CheckEndConditions(State);
+		}
+	}
+	Super::Logout(Exiting);
+}
+
+AIVTeacherCharacter* AIVGameMode::GetTeacher() const
+{
+	TActorIterator<AIVTeacherCharacter> It(GetWorld());
+	return It ? *It : nullptr;
+}
+
+void AIVGameMode::RevealToTeacher(const FVector& Location, float Seconds, EIVRevealReason Reason) const
+{
+	const AIVTeacherCharacter* Teacher = GetTeacher();
+	if (AIVPlayerController* Controller = Teacher ? Teacher->GetController<AIVPlayerController>() : nullptr)
+	{
+		Controller->ClientRevealLocation(Location, Seconds, Reason);
+	}
+}
+
+AIVGameState* AIVGameMode::GetIVGameState() const
+{
+	return GetGameState<AIVGameState>();
+}

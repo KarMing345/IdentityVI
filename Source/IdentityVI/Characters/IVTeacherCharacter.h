@@ -1,0 +1,52 @@
+#pragma once
+
+#include "Characters/IVCharacterBase.h"
+#include "Core/IVTypes.h"
+#include "CoreMinimal.h"
+#include "IVTeacherCharacter.generated.h"
+
+class AIVStudentCharacter;
+
+UCLASS()
+class IDENTITYVI_API AIVTeacherCharacter : public AIVCharacterBase
+{
+	GENERATED_BODY()
+
+public:
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual bool CanAct() const override;
+
+	UFUNCTION(BlueprintPure, Category = "IV") AIVStudentCharacter* GetCarriedStudent() const { return CarriedStudent; }
+
+	// ---- 仅服务器 ----
+	void PickUp(AIVStudentCharacter& Student);
+	/** 放下并返回学生，不改变学生状态；由椅子接手。 */
+	AIVStudentCharacter* ReleaseCarried();
+	void Stun(float Seconds);
+
+protected:
+	virtual float GetBaseSpeed() const override;
+	virtual void OnAttackPressed() override;
+
+	/** 在所有客户端播放挥击动作。 */
+	UFUNCTION(BlueprintImplementableEvent, Category = "IV") void OnAttackStarted();
+	UFUNCTION(BlueprintImplementableEvent, Category = "IV") void OnAttackLanded(AIVStudentCharacter* Victim);
+
+	/** 抱起学生时的挂点；蓝图换成有该 Socket 的骨骼模型即可。 */
+	UPROPERTY(EditDefaultsOnly, Category = "IV") FName CarrySocket = TEXT("CarrySocket");
+
+private:
+	UFUNCTION(Server, Reliable) void ServerAttack();
+	UFUNCTION(NetMulticast, Unreliable) void MulticastAttackStarted();
+	UFUNCTION(NetMulticast, Unreliable) void MulticastAttackLanded(AIVStudentCharacter* Victim);
+	UFUNCTION() void OnRep_CarriedStudent();
+	UFUNCTION() void HandleCarriedStateChanged(EIVStudentState OldState, EIVStudentState NewState);
+	bool CanAttack() const;
+	void ResolveAttack();
+	AIVStudentCharacter* FindAttackVictim() const;
+
+	UPROPERTY(ReplicatedUsing = OnRep_CarriedStudent) TObjectPtr<AIVStudentCharacter> CarriedStudent;
+	bool bAttacking = false;
+	FTimerHandle AttackTimer;
+};

@@ -1,0 +1,87 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Engine/DataAsset.h"
+#include "IVMatchConfig.generated.h"
+
+/**
+ * GDD 里的全部通用数值。默认值就是 GDD 的首轮数值，
+ * 所以在编辑器里建 DA_MatchConfig 之前，游戏也能直接用类默认值运行。
+ * 长度单位是厘米（1 m = 100），时间单位是秒。
+ */
+UCLASS(BlueprintType)
+class IDENTITYVI_API UIVMatchConfig : public UDataAsset
+{
+	GENERATED_BODY()
+
+public:
+	/** 取得当前对局的配置；GameState 还没到时返回类默认值，永远不为空。 */
+	static const UIVMatchConfig& Get(const UObject* WorldContext);
+
+	// ---- 对局 ----
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Match") float PrepareSeconds = 10.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Match") float MatchSeconds = 720.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Match") float ResultSeconds = 15.f;
+
+	// ---- 电脑 ----
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Terminal") int32 TerminalCount = 5;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Terminal") float TerminalMinDistance = 1500.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Terminal") float DecodeSeconds = 80.f;
+	/** 同修人数 1、2、3 时，每个人的效率。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Terminal") TArray<float> CoopEfficiency = { 1.f, 0.8f, 0.7f };
+
+	// ---- 出口 ----
+	/** 集齐多少位密码后键盘通电。改成 4 即允许学生猜最后一位（见 GDD 第 11 节）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Exit") int32 MinDigitsToAttempt = 5;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Exit") float SecondsPerDigit = 2.5f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Exit") float WrongDigitLockSeconds = 3.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Exit") float VentEscapeSeconds = 3.f;
+
+	// ---- 学生 ----
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Student") float StudentRunSpeed = 400.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Student") float StudentCrouchSpeed = 180.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Student") float StudentCrawlSpeed = 50.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Student") float HitBoostMultiplier = 1.5f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Student") float HitBoostSeconds = 2.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Student") float HealSeconds = 15.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Student") float DownedSeconds = 120.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Student") float StruggleSeconds = 15.f;
+
+	// ---- 留堂 ----
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Detention") float DetentionSeconds = 60.f;
+	/** 第二次上椅从这里开始算；第一次超过它才获救，则第二次直接淘汰。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Detention") float DetentionHalfSeconds = 30.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Detention") float RescueSeconds = 1.5f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Detention") float RescueInvulnerableSeconds = 3.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Detention") float CampRadius = 600.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Detention") float CampStudentRadius = 1200.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Detention") float CampTimeScale = 0.5f;
+
+	// ---- 老师 ----
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Teacher") float TeacherSpeed = 460.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Teacher") float TeacherCarrySpeed = 420.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Teacher") float AttackRange = 220.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Teacher") float AttackRadius = 45.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Teacher") float AttackWindup = 0.35f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Teacher") float AttackHitRecovery = 2.5f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Teacher") float AttackMissRecovery = 1.2f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Teacher") float HeartbeatRadius = 2000.f;
+
+	// ---- 安静值 ----
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Noise") float NoiseMax = 100.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Noise") float NoiseRunPerSecond = 8.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Noise") float NoiseDecayPerSecond = 12.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Noise") float NoiseVault = 15.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Noise") float NoiseCart = 25.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Noise") float NoiseSuppressRadius = 1200.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Noise") float NoiseRevealSeconds = 2.f;
+
+	// ---- 道具 ----
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Props") float CartDropSeconds = 0.6f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Props") float CartBreakSeconds = 2.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Props") float CartStunSeconds = 2.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Props") float StudentVaultSeconds = 0.9f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Props") float TeacherVaultSeconds = 1.6f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Props") int32 VaultRepeatLimit = 3;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Props") float VaultBlockSeconds = 20.f;
+};

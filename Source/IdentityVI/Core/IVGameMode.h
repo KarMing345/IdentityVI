@@ -1,0 +1,76 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Core/IVTypes.h"
+#include "GameFramework/GameMode.h"
+#include "IVGameMode.generated.h"
+
+class AIVComputerTerminal;
+class AIVGameState;
+class AIVPlayerState;
+class AIVStudentCharacter;
+class AIVTeacherCharacter;
+class UIVMatchConfig;
+
+/**
+ * 对局规则。只存在于服务器，密码也只保存在这里。
+ * 场景物件和角色发生事件时调用本类的 Handle... 函数，由这里决定胜负。
+ */
+UCLASS()
+class IDENTITYVI_API AIVGameMode : public AGameMode
+{
+	GENERATED_BODY()
+
+public:
+	AIVGameMode();
+
+	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
+	virtual void InitGameState() override;
+	virtual void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage) override;
+	virtual void Logout(AController* Exiting) override;
+	virtual UClass* GetDefaultPawnClassForController_Implementation(AController* InController) override;
+	virtual AActor* ChoosePlayerStart_Implementation(AController* Player) override;
+
+	void HandleTerminalCompleted(const AIVComputerTerminal* Terminal, const TArray<AIVPlayerState*>& Contributors);
+	void HandleStudentStateChanged(AIVStudentCharacter* Student, EIVStudentState NewState);
+
+	bool IsPasswordDigitCorrect(int32 Index, int32 Digit) const;
+	int32 GetPasswordLength() const { return Password.Num(); }
+
+	void RevealToTeacher(const FVector& Location, float Seconds, EIVRevealReason Reason) const;
+	AIVTeacherCharacter* GetTeacher() const;
+
+	/** 纯函数，方便单独测试。 */
+	static EIVMatchResult CalculateResult(int32 EscapedCount);
+
+protected:
+	virtual bool ReadyToStartMatch_Implementation() override;
+	virtual void HandleMatchHasStarted() override;
+
+	UPROPERTY(EditDefaultsOnly, Category = "IV") TObjectPtr<UIVMatchConfig> MatchConfig;
+	UPROPERTY(EditDefaultsOnly, Category = "IV") TSubclassOf<AIVTeacherCharacter> TeacherClass;
+	UPROPERTY(EditDefaultsOnly, Category = "IV") TSubclassOf<AIVStudentCharacter> StudentClass;
+	/** 开局所需人数。测试时可在地图 URL 加 ?DevPlayers=2 来降低。 */
+	UPROPERTY(EditDefaultsOnly, Category = "IV") int32 RequiredPlayers = 4;
+	UPROPERTY(EditDefaultsOnly, Category = "IV") FString LobbyMapPath = TEXT("/Game/IVI/Maps/L_Lobby");
+
+private:
+	void AssignMissingTeams();
+	void GeneratePassword();
+	void SelectTerminals();
+	void BeginDecoding();
+	void HandleTimeUp();
+	void CheckEndConditions(const APlayerState* Leaving = nullptr);
+	void EliminateRemainingStudents();
+	void FinishMatch(EIVMatchResult Result);
+	void ReturnToLobby();
+	AIVGameState* GetIVGameState() const;
+
+	TArray<int32> Password;
+	/** 下标 = 密码位置。 */
+	UPROPERTY() TArray<TObjectPtr<AIVComputerTerminal>> ActiveTerminals;
+	UPROPERTY() TArray<TObjectPtr<AActor>> UsedPlayerStarts;
+	bool bEliminatingRemaining = false;
+	FTimerHandle PhaseTimer;
+	FTimerHandle MatchTimer;
+};
