@@ -4,8 +4,20 @@ param([string]$Output = 'D:\UE\IdentityVI_Build', [switch]$SkipZip)
 
 $root = Split-Path $PSScriptRoot
 $log = Join-Path $root 'Saved\Logs\Package.log'
-& 'C:\Program Files\Epic Games\UE_5.8\Engine\Build\BatchFiles\RunUAT.bat' BuildCookRun "-project=$root\IdentityVI.uproject" `
-	-noP4 -utf8output -platform=Win64 -clientconfig=Development -build -cook -stage -pak -iostore -prereqs -archive "-archivedirectory=$Output" *> $log
+$batch = 'C:\Program Files\Epic Games\UE_5.8\Engine\Build\BatchFiles'
+# Compile separately: -WaitMutex queues behind other Unreal projects, while RunUAT -build would just fail.
+foreach ($target in 'IdentityVIEditor', 'IdentityVI') {
+	$buildLog = Join-Path $root "Saved\Logs\Build_$target.log"
+	& "$batch\Build.bat" $target Win64 Development "-Project=$root\IdentityVI.uproject" -WaitMutex *> $buildLog
+	if ($LASTEXITCODE -ne 0) {
+		$code = $LASTEXITCODE
+		Select-String -Path $buildLog -Pattern 'error |LNK\d+|Result:' | Select-Object -ExpandProperty Line -Unique | Select-Object -First 30
+		exit $code
+	}
+	"$target compiled"
+}
+& "$batch\RunUAT.bat" BuildCookRun "-project=$root\IdentityVI.uproject" `
+	-noP4 -utf8output -platform=Win64 -clientconfig=Development -cook -stage -pak -iostore -prereqs -archive "-archivedirectory=$Output" *> $log
 $code = $LASTEXITCODE
 Select-String -Path $log -Pattern 'error C\d|LNK\d+|: Error: |BUILD SUCCESSFUL|BUILD FAILED|AutomationTool exiting' | Select-Object -ExpandProperty Line -Unique | Select-Object -First 30
 if ($code -ne 0) { exit $code }
