@@ -27,9 +27,29 @@ AIVGameMode::AIVGameMode()
 void AIVGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
 {
 	Super::InitGame(MapName, Options, ErrorMessage);
-#if !UE_BUILD_SHIPPING
+	// 由大厅的人数设置传入；直接打开地图测试时也可以手动加
 	RequiredPlayers = FMath::Max(1, UGameplayStatics::GetIntOption(Options, TEXT("DevPlayers"), RequiredPlayers));
-#endif
+	bFromLobby = UGameplayStatics::HasOption(Options, TEXT("FromLobby"));
+}
+
+void AIVGameMode::HandleMatchIsWaitingToStart()
+{
+	Super::HandleMatchIsWaitingToStart();
+	if (bFromLobby)
+	{
+		// 有人在加载途中掉线时人数永远凑不齐，不能让其他人一直等
+		constexpr float WaitSeconds = 60.f;
+		GetWorldTimerManager().SetTimer(PhaseTimer, this, &AIVGameMode::HandleWaitTimeout, WaitSeconds, false);
+	}
+}
+
+void AIVGameMode::HandleWaitTimeout()
+{
+	if (!HasMatchStarted())
+	{
+		UE_LOG(LogIV, Warning, TEXT("Only %d of %d players loaded in time; returning to the lobby."), NumPlayers, RequiredPlayers);
+		ReturnToLobby();
+	}
 }
 
 void AIVGameMode::InitGameState()
@@ -330,7 +350,7 @@ void AIVGameMode::ReturnToLobby()
 {
 	if (FPackageName::DoesPackageExist(LobbyMapPath))
 	{
-		GetWorld()->ServerTravel(LobbyMapPath + TEXT("?listen"));
+		GetWorld()->ServerTravel(FString::Printf(TEXT("%s?listen?DevPlayers=%d"), *LobbyMapPath, RequiredPlayers));
 	}
 	else
 	{

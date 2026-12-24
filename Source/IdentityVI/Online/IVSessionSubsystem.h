@@ -18,7 +18,7 @@ enum class EIVSessionEvent : uint8
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FIVSessionEventSignature, EIVSessionEvent, Event, const FString&, Detail);
 
 /** 房间功能的唯一入口。UI 不需要知道底层是 LAN 还是 Steam。 */
-UCLASS()
+UCLASS(Config = GameUserSettings)
 class IDENTITYVI_API UIVSessionSubsystem : public UGameInstanceSubsystem
 {
 	GENERATED_BODY()
@@ -39,10 +39,21 @@ public:
 	/** 搜索结果的房主名字，下标用于 JoinFoundGame。 */
 	UFUNCTION(BlueprintPure, Category = "IV|Session") TArray<FString> GetFoundGameNames() const;
 
-	/** 上次断线原因，主菜单显示后可忽略。 */
-	UPROPERTY(BlueprintReadOnly, Category = "IV|Session") FString LastDisconnectReason;
+	/** 取出并清空上次断线原因（已转成给玩家看的文字）；没有则为空。 */
+	UFUNCTION(BlueprintCallable, Category = "IV|Session") FString ConsumeDisconnectReason();
+
+	UFUNCTION(BlueprintPure, Category = "IV|Session") FString GetPlayerName() const;
+	/** 会保存到本机，下次启动仍有效。 */
+	UFUNCTION(BlueprintCallable, Category = "IV|Session") void SetPlayerName(const FString& InName);
+
+	/** 本机的局域网地址，给房主念给别人听。可能有多个（VPN、虚拟网卡）。 */
+	UFUNCTION(BlueprintPure, Category = "IV|Session") TArray<FString> GetLocalAddresses() const;
+
+	static constexpr int32 MaxNameLength = 16;
 
 private:
+	void DestroyExistingSession();
+	void HandleTravelFailure(UWorld* World, ETravelFailure::Type FailureType, const FString& ErrorString);
 	IOnlineSessionPtr GetSessions() const;
 	bool IsLan() const;
 	void CreateSession();
@@ -59,4 +70,7 @@ private:
 	FDelegateHandle FindHandle;
 	FDelegateHandle JoinHandle;
 	FDelegateHandle NetworkFailureHandle;
+	FDelegateHandle TravelFailureHandle;
+	FString LastDisconnectReason;
+	UPROPERTY(Config) FString PlayerName;
 };

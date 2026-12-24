@@ -40,10 +40,17 @@ void AIVDebugHUD::DrawHUD()
 		Seconds / 60, Seconds % 60, Match->GetTerminalsCompleted(), Match->GetEscapedCount()));
 	if (Match->GetResult() != EIVMatchResult::None)
 	{
-		DrawLine(TEXT("RESULT: ") + EnumText(Match->GetResult()), FLinearColor::Yellow);
+		DrawLine(TEXT("RESULT: ") + EnumText(Match->GetResult()) + TEXT("   Returning to lobby..."), FLinearColor::Yellow);
+	}
+
+	if (Match->GetPhase() == EIVMatchPhase::WaitingForPlayers)
+	{
+		DrawLine(TEXT("Waiting for everyone to load..."));
+		return;
 	}
 
 	const bool bTeacher = Own->GetTeam() == EIVTeam::Teacher;
+	DrawLine(TEXT("[Esc] / [F10] leave match"), FLinearColor::Gray);
 	DrawLine(bTeacher ? TEXT("You are the TEACHER   [LMB] attack  [E] pick up / chair / break cart")
 		: TEXT("You are a STUDENT   [E] hold to interact  [Ctrl] crouch"), bTeacher ? FLinearColor::Red : FLinearColor::Green);
 

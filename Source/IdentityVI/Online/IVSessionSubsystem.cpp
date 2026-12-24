@@ -1,5 +1,6 @@
 #include "Online/IVSessionSubsystem.h"
 
+#include "Algo/AllOf.h"
 #include "Core/IVTypes.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -7,8 +8,10 @@
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Online/OnlineSessionNames.h"
+#include "IPAddress.h"
 #include "OnlineSubsystem.h"
 #include "OnlineSubsystemUtils.h"
+#include "SocketSubsystem.h"
 
 namespace
 {
@@ -16,6 +19,24 @@ namespace
 	// Steam 测试 AppID 480 是全世界共用的，用这个键过滤掉别人的房间
 	const FName GameKey(TEXT("IVI_GAME"));
 	const FString GameValue(TEXT("IdentityVI_v1"));
+	const FName HostNameKey(TEXT("IVI_HOST"));
+
+	FString DescribeReason(const FString& Reason)
+	{
+		if (Reason.Contains(TEXT("RoomFull")))
+		{
+			return TEXT("That room is full.");
+		}
+		if (Reason.Contains(TEXT("MatchInProgress")))
+		{
+			return TEXT("That room is already in a match. Try again when it ends.");
+		}
+		if (Reason.Contains(TEXT("Timeout")) || Reason.Contains(TEXT("timed out")))
+		{
+			return TEXT("Connection timed out. Check the address, the Wi-Fi and the host's firewall.");
+		}
+		return TEXT("Disconnected: ") + Reason;
+	}
 }
 
 void UIVSessionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -24,6 +45,7 @@ void UIVSessionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	if (GEngine)
 	{
 		NetworkFailureHandle = GEngine->OnNetworkFailure().AddUObject(this, &UIVSessionSubsystem::HandleNetworkFailure);
+		TravelFailureHandle = GEngine->OnTravelFailure().AddUObject(this, &UIVSessionSubsystem::HandleTravelFailure);
 	}
 }
 
@@ -32,6 +54,7 @@ void UIVSessionSubsystem::Deinitialize()
 	if (GEngine)
 	{
 		GEngine->OnNetworkFailure().Remove(NetworkFailureHandle);
+		GEngine->OnTravelFailure().Remove(TravelFailureHandle);
 	}
 	Super::Deinitialize();
 }
@@ -98,6 +121,7 @@ void UIVSessionSubsystem::CreateSession()
 	Settings.bUsesPresence = !IsLan();
 	Settings.bAllowJoinViaPresence = !IsLan();
 	Settings.bUseLobbiesIfAvailable = !IsLan();
+	Settings.Set(HostNameKey, GetPlayerName(), EOnlineDataAdvertisementType::ViaOnlineServiceAndPing);
 	Settings.Set(GameKey, GameValue, EOnlineDataAdvertisementType::ViaOnlineServiceAndPing);
 
 	CreateHandle = Sessions->AddOnCreateSessionCompleteDelegate_Handle(
@@ -134,6 +158,10 @@ void UIVSessionSubsystem::FindGames()
 		return;
 	}
 
+	if (Search.IsValid() && Search->SearchState == EOnlineAsyncTaskState::InProgress)
+	{
+		return;	// 同时只能有一次搜索，重复发起会丢掉前一次的结果；完成时会照常通知
+	}
 	Search = MakeShared<FOnlineSessionSearch>();
 	Search->MaxSearchResults = 50;
 	Search->bIsLanQuery = IsLan();
@@ -176,7 +204,9 @@ TArray<FString> UIVSessionSubsystem::GetFoundGameNames() const
 	{
 		for (const FOnlineSessionSearchResult& Result : Search->SearchResults)
 		{
-			Names.Add(Result.Session.OwningUserName);
+			FString HostName;
+			Result.Session.SessionSettings.Get(HostNameKey, HostName);
+			Names.Add(HostName.IsEmpty() ? Result.Session.OwningUserName : HostName);
 		}
 	}
 	return Names;
@@ -190,6 +220,7 @@ void UIVSessionSubsystem::JoinFoundGame(int32 Index)
 		OnSessionEvent.Broadcast(EIVSessionEvent::JoinFailed, TEXT("InvalidRoom"));
 		return;
 	}
+	DestroyExistingSession();	// 上一个房间异常结束时可能残留，不清掉就无法加入
 	FOnlineSessionSearchResult& Result = Search->SearchResults[Index];
 	if (!IsLan())
 	{
@@ -227,33 +258,97 @@ void UIVSessionSubsystem::HandleJoined(FName SessionName, EOnJoinSessionComplete
 void UIVSessionSubsystem::JoinByAddress(const FString& Address)
 {
 	APlayerController* Player = GetGameInstance()->GetFirstLocalPlayerController();
-	if (Player && !Address.IsEmpty())
+	const FString Trimmed = Address.TrimStartAndEnd();
+	// 只接受 主机名或 IP[:端口]，避免把别的内容当成地图或命令打开
+	const bool bValid = !Trimmed.IsEmpty() && Algo::AllOf(Trimmed, [](TCHAR Char) { return FChar::IsAlnum(Char) || Char == TEXT('.') || Char == TEXT(':') || Char == TEXT('-'); });
+	if (!Player || !bValid)
 	{
-		Player->ClientTravel(Address, TRAVEL_Absolute);
+		OnSessionEvent.Broadcast(EIVSessionEvent::JoinFailed, TEXT("InvalidAddress"));
+		return;
 	}
+	Player->ClientTravel(Trimmed, TRAVEL_Absolute);
 }
 
 void UIVSessionSubsystem::LeaveGame()
 {
+	DestroyExistingSession();
+	LastDisconnectReason.Reset();	// 主动离开，不算异常
+	GetGameInstance()->ReturnToMainMenu();
+}
+
+void UIVSessionSubsystem::DestroyExistingSession()
+{
 	if (const IOnlineSessionPtr Sessions = GetSessions(); Sessions.IsValid() && Sessions->GetNamedSession(NAME_GameSession))
 	{
 		Sessions->DestroySession(NAME_GameSession);
 	}
-	GetGameInstance()->ReturnToMainMenu();
+}
+
+FString UIVSessionSubsystem::ConsumeDisconnectReason()
+{
+	const FString Reason = MoveTemp(LastDisconnectReason);
+	LastDisconnectReason.Reset();
+	return Reason.IsEmpty() ? Reason : DescribeReason(Reason);
+}
+
+FString UIVSessionSubsystem::GetPlayerName() const
+{
+	return PlayerName.IsEmpty() ? FString(TEXT("Player")) : PlayerName;
+}
+
+void UIVSessionSubsystem::SetPlayerName(const FString& InName)
+{
+	PlayerName = InName.TrimStartAndEnd().Left(MaxNameLength);
+	SaveConfig();
+}
+
+TArray<FString> UIVSessionSubsystem::GetLocalAddresses() const
+{
+	TArray<FString> Result;
+	TArray<TSharedPtr<FInternetAddr>> Addresses;
+	if (ISocketSubsystem* Sockets = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM); Sockets && Sockets->GetLocalAdapterAddresses(Addresses))
+	{
+		for (const TSharedPtr<FInternetAddr>& Address : Addresses)
+		{
+			const FString Text = Address->ToString(false);
+			// 只要能直接输入的 IPv4；169.254 是没连上网络的网卡
+			if (Text.Contains(TEXT(".")) && !Text.Contains(TEXT(":")) && !Text.StartsWith(TEXT("127.")) && !Text.StartsWith(TEXT("169.254.")))
+			{
+				Result.AddUnique(Text);
+			}
+		}
+	}
+	// 同一个 Wi-Fi 的地址排前面，VPN 之类的排后面
+	Result.StableSort([](const FString& A, const FString& B) { return A.StartsWith(TEXT("192.168.")) && !B.StartsWith(TEXT("192.168.")); });
+	return Result;
+}
+
+void UIVSessionSubsystem::HandleTravelFailure(UWorld* World, ETravelFailure::Type FailureType, const FString& ErrorString)
+{
+	if (World && World != GetWorld())
+	{
+		return;
+	}
+	LastDisconnectReason = ErrorString.IsEmpty() ? FString(ETravelFailure::ToString(FailureType)) : ErrorString;
+	UE_LOG(LogIV, Warning, TEXT("Travel failure: %s"), *LastDisconnectReason);
+	OnSessionEvent.Broadcast(EIVSessionEvent::Disconnected, DescribeReason(LastDisconnectReason));
 }
 
 void UIVSessionSubsystem::HandleNetworkFailure(UWorld* World, UNetDriver* NetDriver, ENetworkFailure::Type FailureType, const FString& ErrorString)
 {
-	if (World != GetWorld())
+	// 连接建立前就失败（房间满、对局中、超时）时，引擎传来的 World 是空的
+	if (World && World != GetWorld())
 	{
 		return;	// PIE 里多个玩家共用一个引擎，只处理自己的世界
+	}
+	const bool bAlreadyHasReason = !LastDisconnectReason.IsEmpty();
+	if (bAlreadyHasReason)
+	{
+		return;	// 第一个原因最准确，后面的只是连带关闭
 	}
 	// 引擎随后会自动返回默认地图；这里保存原因并清理房间，避免下次无法加入
 	LastDisconnectReason = ErrorString.IsEmpty() ? FString(ENetworkFailure::ToString(FailureType)) : ErrorString;
 	UE_LOG(LogIV, Warning, TEXT("Network failure: %s"), *LastDisconnectReason);
-	if (const IOnlineSessionPtr Sessions = GetSessions(); Sessions.IsValid() && Sessions->GetNamedSession(NAME_GameSession))
-	{
-		Sessions->DestroySession(NAME_GameSession);
-	}
-	OnSessionEvent.Broadcast(EIVSessionEvent::Disconnected, LastDisconnectReason);
+	DestroyExistingSession();
+	OnSessionEvent.Broadcast(EIVSessionEvent::Disconnected, DescribeReason(LastDisconnectReason));
 }

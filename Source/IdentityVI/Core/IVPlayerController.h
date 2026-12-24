@@ -6,6 +6,7 @@
 #include "IVPlayerController.generated.h"
 
 class UIVHUDWidget;
+class UIVLeaveWidget;
 
 /** 老师画面上的一个暴露点。 */
 USTRUCT()
@@ -40,6 +41,13 @@ public:
 	UFUNCTION(Server, Reliable, BlueprintCallable, Category = "IV|Lobby")
 	void ServerStartMatch();
 
+	/** 只有房主有效：人手不够时调低开局人数。 */
+	UFUNCTION(Server, Reliable, BlueprintCallable, Category = "IV|Lobby")
+	void ServerSetRequiredPlayers(int32 Count);
+
+	/** 对局中按 Esc / F10：显示或关闭"离开"菜单。 */
+	void ToggleLeaveMenu();
+
 	/** 只发给老师：在 Seconds 秒内标出一个位置。 */
 	UFUNCTION(Client, Reliable)
 	void ClientRevealLocation(FVector Location, float Seconds, EIVRevealReason Reason);
@@ -53,6 +61,8 @@ protected:
 
 private:
 	void SubmitDigit(FKey Key);
+
+	UPROPERTY() TObjectPtr<UIVLeaveWidget> LeaveWidget;
 
 	TArray<FIVRevealMarker> RevealMarkers;
 };

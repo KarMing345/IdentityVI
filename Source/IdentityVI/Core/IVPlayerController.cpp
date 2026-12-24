@@ -4,14 +4,26 @@
 #include "Characters/IVCharacterBase.h"
 #include "Components/IVInteractionComponent.h"
 #include "Components/InputComponent.h"
+#include "Core/IVGameState.h"
 #include "Core/IVLobbyGameMode.h"
 #include "Core/IVPlayerState.h"
+#include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "Online/IVSessionSubsystem.h"
 #include "UI/IVHUDWidget.h"
+#include "UI/IVLeaveWidget.h"
 
 void AIVPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
+	if (IsLocalController())
+	{
+		// 用玩家在主菜单填的名字覆盖引擎生成的"电脑名-一长串编号"
+		if (const UIVSessionSubsystem* Sessions = GetGameInstance()->GetSubsystem<UIVSessionSubsystem>())
+		{
+			SetName(Sessions->GetPlayerName());
+		}
+	}
 	if (IsLocalController() && HUDWidgetClass)
 	{
 		HUDWidget = CreateWidget<UIVHUDWidget>(this, HUDWidgetClass);
@@ -22,6 +34,8 @@ void AIVPlayerController::BeginPlay()
 void AIVPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
+	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &AIVPlayerController::ToggleLeaveMenu);
+	InputComponent->BindKey(EKeys::F10, IE_Pressed, this, &AIVPlayerController::ToggleLeaveMenu);
 	for (const FKey& Key : { EKeys::Zero, EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six, EKeys::Seven, EKeys::Eight, EKeys::Nine })
 	{
 		InputComponent->BindKey(Key, IE_Pressed, this, &AIVPlayerController::SubmitDigit);
@@ -62,6 +76,29 @@ void AIVPlayerController::ServerStartMatch_Implementation()
 	if (Lobby && IsLocalController())
 	{
 		Lobby->TryStartMatch();
+	}
+}
+
+void AIVPlayerController::ServerSetRequiredPlayers_Implementation(int32 Count)
+{
+	AIVLobbyGameMode* Lobby = GetWorld()->GetAuthGameMode<AIVLobbyGameMode>();
+	if (Lobby && IsLocalController())
+	{
+		Lobby->HandleSetRequiredPlayers(Count);
+	}
+}
+
+void AIVPlayerController::ToggleLeaveMenu()
+{
+	if (LeaveWidget && LeaveWidget->IsInViewport())
+	{
+		LeaveWidget->Close();
+		return;
+	}
+	if (GetWorld()->GetGameState<AIVGameState>())	// 只在对局里；大厅界面自己有离开按钮
+	{
+		LeaveWidget = CreateWidget<UIVLeaveWidget>(this, UIVLeaveWidget::StaticClass());
+		LeaveWidget->Open();
 	}
 }
 

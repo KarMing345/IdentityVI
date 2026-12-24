@@ -46,6 +46,7 @@ public:
 protected:
 	virtual bool ReadyToStartMatch_Implementation() override;
 	virtual void HandleMatchHasStarted() override;
+	virtual void HandleMatchIsWaitingToStart() override;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IV") TObjectPtr<UIVMatchConfig> MatchConfig;
 	UPROPERTY(EditDefaultsOnly, Category = "IV") TSubclassOf<AIVTeacherCharacter> TeacherClass;
@@ -64,6 +65,7 @@ private:
 	void EliminateRemainingStudents();
 	void FinishMatch(EIVMatchResult Result);
 	void ReturnToLobby();
+	void HandleWaitTimeout();
 	AIVGameState* GetIVGameState() const;
 
 	TArray<int32> Password;
@@ -71,6 +73,7 @@ private:
 	UPROPERTY() TArray<TObjectPtr<AIVComputerTerminal>> ActiveTerminals;
 	UPROPERTY() TArray<TObjectPtr<AActor>> UsedPlayerStarts;
 	bool bEliminatingRemaining = false;
+	bool bFromLobby = false;
 	FTimerHandle PhaseTimer;
 	FTimerHandle MatchTimer;
 };

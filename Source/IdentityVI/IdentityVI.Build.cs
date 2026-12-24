@@ -9,7 +9,7 @@ public class IdentityVI : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
 			"Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput",
-			"UMG", "OnlineSubsystem", "OnlineSubsystemUtils"
+			"UMG", "Slate", "SlateCore", "Sockets", "OnlineSubsystem", "OnlineSubsystemUtils"
 		});
 
 		// 允许 #include "Core/IVTypes.h" 这种从模块根目录开始的写法

@@ -1,22 +1,52 @@
 #include "Core/IVLobbyGameMode.h"
 
+#include "Core/IVLobbyGameState.h"
 #include "Core/IVPlayerController.h"
 #include "Core/IVPlayerState.h"
 #include "Engine/World.h"
-#include "GameFramework/GameStateBase.h"
+#include "Kismet/GameplayStatics.h"
+#include "UI/IVUIHUD.h"
 
 AIVLobbyGameMode::AIVLobbyGameMode()
 {
 	bUseSeamlessTravel = true;
 	DefaultPawnClass = nullptr;
+	GameStateClass = AIVLobbyGameState::StaticClass();
 	PlayerControllerClass = AIVPlayerController::StaticClass();
 	PlayerStateClass = AIVPlayerState::StaticClass();
+	HUDClass = AIVLobbyHUD::StaticClass();
+}
+
+void AIVLobbyGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
+{
+	Super::InitGame(MapName, Options, ErrorMessage);
+	// 从对局返回时，沿用上一局的人数设置
+	InitialRequiredPlayers = UGameplayStatics::GetIntOption(Options, TEXT("DevPlayers"), AIVLobbyGameState::MaxPlayers);
+}
+
+void AIVLobbyGameMode::InitGameState()
+{
+	Super::InitGameState();
+	GetLobbyState()->SetRequiredPlayers(InitialRequiredPlayers);
+}
+
+AIVLobbyGameState* AIVLobbyGameMode::GetLobbyState() const
+{
+	return GetGameState<AIVLobbyGameState>();
 }
 
 void AIVLobbyGameMode::PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage)
 {
 	Super::PreLogin(Options, Address, UniqueId, ErrorMessage);
-	if (ErrorMessage.IsEmpty() && GetNumPlayers() >= NumPlayersRequired)
+	if (!ErrorMessage.IsEmpty())
+	{
+		return;
+	}
+	if (bStarting)
+	{
+		ErrorMessage = TEXT("MatchInProgress");
+	}
+	else if (GetNumPlayers() >= AIVLobbyGameState::MaxPlayers)
 	{
 		ErrorMessage = TEXT("RoomFull");
 	}
@@ -25,48 +55,33 @@ void AIVLobbyGameMode::PreLogin(const FString& Options, const FString& Address, 
 void AIVLobbyGameMode::HandleChooseTeam(AIVPlayerController* Player, EIVTeam Team, EIVStudentRole StudentRole)
 {
 	AIVPlayerState* Chooser = Player ? Player->GetPlayerState<AIVPlayerState>() : nullptr;
-	if (!Chooser || (Team == EIVTeam::Student && StudentRole == EIVStudentRole::None))
+	if (!Chooser || bStarting || (Team == EIVTeam::Student && StudentRole == EIVStudentRole::None))
 	{
 		return;
 	}
-
-	for (const APlayerState* Other : GameState->PlayerArray)
+	const AIVPlayerState* Occupant = Team == EIVTeam::None ? nullptr : GetLobbyState()->FindOccupant(Team, StudentRole);
+	if (!Occupant)
 	{
-		const AIVPlayerState* State = Cast<AIVPlayerState>(Other);
-		if (!State || State == Chooser || State->GetTeam() != Team)
-		{
-			continue;
-		}
-		const bool bTaken = Team == EIVTeam::Teacher || (Team == EIVTeam::Student && State->GetStudentRole() == StudentRole);
-		if (bTaken)
-		{
-			return;
-		}
+		Chooser->SetTeamAndRole(Team, StudentRole);
+		Chooser->SetReady(false);
 	}
-
-	Chooser->SetTeamAndRole(Team, StudentRole);
-	Chooser->SetReady(false);
 }
 
-bool AIVLobbyGameMode::CanStartMatch() const
+void AIVLobbyGameMode::HandleSetRequiredPlayers(int32 Count)
 {
-	// HandleChooseTeam 已保证老师唯一、职业不重复，这里只需数人数
-	int32 Teachers = 0;
-	int32 Students = 0;
-	for (const APlayerState* Player : GameState->PlayerArray)
+	if (!bStarting)
 	{
-		const AIVPlayerState* State = Cast<AIVPlayerState>(Player);
-		if (!State || !State->IsReady())
-		{
-			return false;
-		}
-		Teachers += State->GetTeam() == EIVTeam::Teacher;
-		Students += State->GetTeam() == EIVTeam::Student;
+		GetLobbyState()->SetRequiredPlayers(Count);
 	}
-	return Teachers == 1 && Students == NumStudentsRequired;
 }
 
 bool AIVLobbyGameMode::TryStartMatch()
 {
-	return CanStartMatch() && GetWorld()->ServerTravel(MatchMapPath + TEXT("?listen"));
+	const AIVLobbyGameState* Lobby = GetLobbyState();
+	if (bStarting || !Lobby->GetStartBlocker().IsEmpty())
+	{
+		return false;
+	}
+	bStarting = GetWorld()->ServerTravel(FString::Printf(TEXT("%s?listen?FromLobby?DevPlayers=%d"), *MatchMapPath, Lobby->GetRequiredPlayers()));
+	return bStarting;
 }
