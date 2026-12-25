@@ -267,9 +267,9 @@ def exit_door():
         return out
 
     def frame():
-        out = [box(0, s * 156, 153, 28, 12, 306, "Gloss", OFFWHITE, 1.2) for s in (-1, 1)] + [box(0, 0, 306, 28, 324, 12, "Gloss", OFFWHITE, 1.2)]
+        out = [box(0, s * 155.4, 152.5, 28, 12, 305, "Gloss", OFFWHITE, 1.2) for s in (-1, 1)] + [box(0, 0, 305, 28, 323, 12, "Gloss", OFFWHITE, 1.2)]
         for f in (-1, 1):       # lit exit sign over the door
-            out += [box(f * 16, 0, 338, 7, 106, 38, "Gloss", STEEL, 1), picture("Exit", 0, 338, 100, 31, f * 20, f < 0)]
+            out += [box(f * 17.2, 0, 338, 7, 106, 38, "Gloss", STEEL, 1), picture("Exit", 0, 338, 100, 31, f * 21.2, f < 0)]
         return out
 
     save("SM_ExitDoor", leaf(1) + leaf(-1) + frame() + keypad(), ao=0.45)
@@ -319,8 +319,9 @@ def plant():
 
 
 def rugs():
-    for i, (w, d) in enumerate(((620, 420), (420, 280), (900, 260))):
-        p = Part([(-w / 2, -d / 2, 1.2), (w / 2, -d / 2, 1.2), (w / 2, d / 2, 1.2), (-w / 2, d / 2, 1.2)], [(0, 1, 2, 3)], f"Rug{i % 2}", WHITE, uv=[(0, 0), (1, 0), (1, 1), (0, 1)], closed=False)
+    # 1 and 3 lie under the reading desks, which stand at least 350 apart, so these never overlap
+    for i, (w, d, look) in enumerate(((620, 420, 0), (340, 290, 1), (900, 260, 0), (340, 290, 0))):
+        p = Part([(-w / 2, -d / 2, 1.2), (w / 2, -d / 2, 1.2), (w / 2, d / 2, 1.2), (-w / 2, d / 2, 1.2)], [(0, 1, 2, 3)], f"Rug{look}", WHITE, uv=[(0, 0), (1, 0), (1, 1), (0, 1)], closed=False)
         p.ao = False
         save(f"SM_Rug{i}", [p], ao=0)
 
@@ -361,6 +362,9 @@ def wall_face(u0, u1, windows, doors, thick, side):
     return parts
 
 
+VIEW_SLICE = 762 / 4096     # one window of the painting in paint.ps1; keeps the proportions of the glass
+
+
 def window():
     """White sliding window for one opening, in the wall plane at x = 0; the glass is a separate mesh because it must not block the sun."""
     w, sill, top = L.WINDOW_WIDTH, L.WINDOW_SILL, L.WINDOW_TOP
@@ -368,7 +372,14 @@ def window():
     parts = [box(0, 0, mid, 7, 6, top - sill, "Gloss", OFFWHITE, 0.8), box(0, 0, top - 62, 6, w, 5, "Gloss", OFFWHITE, 0.8)]
     parts += [box(0, s * (w / 2 - 3), mid, 9, 6, top - sill, "Gloss", OFFWHITE, 0.8) for s in (-1, 1)] + [box(0, 0, z, 9, w, 6, "Gloss", OFFWHITE, 0.8) for z in (sill + 3, top - 3)]
     save("SM_WindowFrame", parts, ao=0.2)
-    save("SM_WindowGlass", [picture("View", 0, mid, w, top - sill)], ao=0)
+    # five slices of one wide painting, so neighbouring windows differ; only slice 0 has the moon
+    for i in range(5):
+        glass = picture("View", 0, mid, w, top - sill)
+        glass.uv = [((i + 0.01 + 0.98 * u) * VIEW_SLICE, v) for u, v in glass.uv]
+        save(f"SM_WindowGlass{i}", [glass], ao=0)
+    outside = picture("View", 0, 0, 3000, 1500)
+    outside.uv = [((1 + 3.9 * u) * VIEW_SLICE, v) for u, v in outside.uv]
+    save("SM_Outside", [outside], ao=0)
 
 
 def curtain():
@@ -535,7 +546,7 @@ def architecture():
             parts.append(box(x, y - sy / 2 + k * sy / ny, H - 0.4, sx + 20, 2.4, 1, "Gloss", (0.70, 0.71, 0.72), 0.1))
         save(f"SM_Ceiling_{n}", parts, ao=0, folder="Building")
         save(f"SM_Floor_{n}", [box(x, y, -5, sx + 40, sy + 40, 10, "Terrazzo" if n == 6 else "Parquet", WHITE, 0.05)], ao=0, folder="Building")
-    save("SM_Column", [box(0, 0, H / 2, 44, 44, H, "Paint", OFFWHITE, 1.5), box(0, 0, 55, 46, 46, 90, "Paint", MINT, 1.5), box(0, 0, 5, 47, 47, 10, "Gloss", (0.30, 0.33, 0.38), 0.8)], ao=0.3)
+    save("SM_Column", [box(0, 0, H / 2, 44, 44, H, "Paint", OFFWHITE, 1.5), box(0, 0, 55, 46, 46, 90, "Paint", MINT, 1.5), box(0, 0, 5.5, 47, 47, 11, "Gloss", (0.30, 0.33, 0.38), 0.8)], ao=0.3)
 
 def main():
     L.check()

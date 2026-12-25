@@ -2,6 +2,7 @@
 Builds the blueprints, input assets and all three maps from the art in /Game/IVI/Art.
 Run through Tools/BuildArt.ps1. WARNING: overwrites manual edits to those maps and blueprints.
 """
+import json
 import math
 import os
 import random
@@ -172,6 +173,7 @@ def make_blueprints(actions, context):
 class Level:
     def __init__(self, name):
         self.path = f"{ROOT}/Maps/{name}"
+        self.name, self.placements = name, []
         self.levels = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
         self.actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
         if EAL.does_asset_exist(self.path):
@@ -187,10 +189,15 @@ class Level:
             actor.set_folder_path(folder)
         return actor
 
+    def note(self, mesh, x, y, z=0.0, yaw=0.0, scale=(1, 1, 1)):
+        """Remembered for overlap.py."""
+        self.placements.append(dict(mesh=mesh, x=x, y=y, z=z, yaw=yaw, scale=list(scale)))
+
     def model(self, mesh, x, y, z=0.0, yaw=0.0, scale=(1, 1, 1), folder="Decor", shadow=True):
         actor = self.spawn(unreal.StaticMeshActor, x, y, z, yaw, None, folder)
         component = actor.static_mesh_component
         component.set_static_mesh(mesh)
+        self.note(mesh.get_name(), x, y, z, yaw, scale)
         component.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
         component.set_editor_property("cast_shadow", shadow)
         actor.set_actor_scale3d(unreal.Vector(*scale))
@@ -262,6 +269,8 @@ class Level:
         world.get_world_settings().set_editor_property("default_game_mode", mode)
         if not self.levels.save_current_level():
             raise RuntimeError("MAPS could not save " + self.path)
+        with open(f"D:/UE/IdentityVI/Saved/ArtSource/placements_{self.name}.json", "w") as out:
+            json.dump(self.placements, out)
         unreal.log("MAPS saved " + self.path)
 
 
@@ -304,7 +313,7 @@ def library(bps):
 
     # windows, curtains, posters, notice boards and clocks
     art = ["SM_Poster0", "SM_NoticeBoard", "SM_Poster1", "SM_WallClock", "SM_Poster2"]
-    hung = 0
+    hung = glass = 0
     for run in L.wall_runs():
         fixed, start, end, gaps, vertical, side = run
         windows = L.window_centres(run)
@@ -317,7 +326,10 @@ def library(bps):
         for w in windows:
             x, y, yaw = (fixed, w, 0) if vertical else (w, fixed, 90)
             level.model(sm("SM_WindowFrame"), x, y, 0, yaw)
-            put(sm("SM_WindowGlass"), w, side, 0, -14).static_mesh_component.set_editor_property("cast_shadow", False)
+            # one moon in the whole library, on the side the moonlight comes from
+            moon = vertical and fixed == 0 and w == max(windows)
+            glass += 1
+            put(sm("SM_WindowGlass0" if moon else f"SM_WindowGlass{1 + glass % 4}"), w, side, 0, -14).static_mesh_component.set_editor_property("cast_shadow", False)
             put(sm("SM_Curtain"), w, side, 0)
         for face in (side,) if side else (1, -1):
             at = start + 110
@@ -344,7 +356,7 @@ def library(bps):
     for i, (x, y) in enumerate(desks):
         level.blocker(x, y, 37.5, L.DESK[0], L.DESK[1], 75, f"Desk_{i:02}")
         level.model(sm("SM_ReadingDesk"), x, y, 0, 0 if i % 2 else 180, folder="Furniture")
-        level.model(sm(f"SM_Rug{i % 2}"), x, y, 0, 0, shadow=False)
+        level.model(sm("SM_Rug1" if i % 2 else "SM_Rug3"), x, y, 0, 0, shadow=False)
         flip = 1 if i % 2 else -1
         level.desk_lamp(x - 4 * flip, y - 32 * flip, 75.5, 0 if i % 2 else 180)
 
@@ -374,7 +386,7 @@ def library(bps):
             size = (deep * 2, wide * 2) if vertical else (wide * 2, deep * 2)
             level.blocker(x, y, height / 2, *size, height, f"Prop_{placed:02}")
         placed += 1
-    level.model(sm("SM_Rug2"), 3000, 450, 0, 0, shadow=False)       # welcome mat inside the main door
+    level.model(sm("SM_Rug2"), 3000, 125, 0, 0, (0.34, 0.62, 1), shadow=False)       # welcome mat inside the main door
     unreal.log(f"MAPS desks {len(desks)}, wall pictures {hung}, wall props {placed}")
 
     for x, y, sx, sy in L.ZONES[:6]:
@@ -393,11 +405,14 @@ def library(bps):
         level.spawn(bps["vault"], x, y, 0, yaw, f"Vault_{i + 1}", "Gameplay")
     for i, (x, y) in enumerate(L.VENTS):
         level.spawn(bps["vent"], x, y, 0, 0, f"Vent_{i + 1}", "Gameplay")
+    for looks, places in ((("SM_Terminal",), L.TERMINALS), (("SM_DetentionChair",), L.CHAIRS), (("SM_BookCart", "SM_BookCartDropped"), L.CARTS), (("SM_Counter",), L.VAULTS), (("SM_Vent", "SM_VentOpen"), L.VENTS), (("SM_ExitDoor", ), L.DOORS)):
+        for place in places:
+            level.note(looks[0], place[0], place[1], 0, place[2] if len(place) > 2 else 0)
     for name, (x, y, yaw) in zip(("MainDoor", "SideDoor"), L.DOORS):
         level.spawn(bps["door"], x, y, 0, yaw, name, "Gameplay")
         out = -1 if y == 0 else 1
         level.light(x, y - out * 90, 330, 3.0, 420, (0.45, 1.0, 0.65), False, 0.0)
-        outside = level.model(sm("SM_WindowGlass"), x, y + out * 1500, -300, -90 if out > 0 else 90, (1, 16, 8), "Building", False)      # what shows through an open door
+        outside = level.model(sm("SM_Outside"), x, y + out * 1500, 400, -90 if out > 0 else 90, (1, 1, 1), "Building", False)      # what shows through an open door
         outside.set_actor_label("Outside")
     ground = level.model(CUBE, W / 2, D / 2, -14, 0, ((W + 6000) / 100, (D + 6000) / 100, 0.06), "Building")
     ground.static_mesh_component.set_material(0, asset(ART + "/MI_Terrazzo"))
@@ -433,15 +448,15 @@ def doll(level, name, x, y, yaw, scale=0.94, anim="MM_Idle", z=0, start=0.0):
     return actor
 
 
-def room(level, windows):
+def room(level, windows, moon):
     """A corner of the library: back wall along Y at x = 0, camera looks towards -X."""
     for path in ("SM_Floor_0", "SM_Ceiling_0"):
         level.model(asset(f"{ART}/Building/{path}"), 0, -3600)
     # reuse the west wall of the reading rooms, which has windows
     level.model(asset(f"{ART}/Building/SM_Wall_08"), 0, -3600)
-    for w in windows:
+    for i, w in enumerate(windows):
         level.model(sm("SM_WindowFrame"), 0, w)
-        level.model(sm("SM_WindowGlass"), -14, w, shadow=False)
+        level.model(sm("SM_WindowGlass0" if i == moon else f"SM_WindowGlass{1 + i % 4}"), -14, w, shadow=False)
         level.model(sm("SM_Curtain"), 10, w)
 
 
@@ -461,7 +476,7 @@ def west_windows():
 def main_menu():
     level = Level("L_MainMenu")
     windows = west_windows()
-    room(level, windows)
+    room(level, windows, 1)
     w = windows[1]
     level.model(sm("SM_Shelf_500_250"), 330, w - 545, 0, 0)
     level.model(sm("SM_Shelf_500_250"), 90, w + 640, 0, 0)
@@ -483,7 +498,7 @@ def main_menu():
 def lobby():
     level = Level("L_Lobby")
     windows = west_windows()
-    room(level, windows)
+    room(level, windows, 1)
     w = windows[1]
     level.model(sm("SM_Rug0"), 330, w, 0, 90, (1, 1.15, 1), shadow=False)
     for y in (w - 560, w + 560):

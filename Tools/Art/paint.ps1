@@ -30,7 +30,7 @@ function Curve($c, $width, $list) {
 function Eye($side, $look) {
 	$w, $h = $look.w, $look.h
 	$state = $g.Save()
-	$g.TranslateTransform($side * 7.2, -4.6)
+	$g.TranslateTransform($side * 6.6, -4.6)
 	$g.ScaleTransform($side, 1)		# +x is now the outer corner
 	$white = New-Object Drawing.Drawing2D.GraphicsPath
 	$white.AddClosedCurve((Points @((-$w), (0.02 * $h), (-0.62 * $w), (0.66 * $h), (0.1 * $w), (0.86 * $h), (0.75 * $w), (0.55 * $h), $w, 0, (0.65 * $w), (-0.66 * $h), 0, (-0.84 * $h), (-0.62 * $w), (-0.68 * $h))), 0.5)
@@ -58,7 +58,7 @@ function Eye($side, $look) {
 	$g.FillPolygon((Brush $look.brow), (Points $look.browShape))
 	$g.Restore($state)
 	# highlights sit on the same side of both eyes
-	$cx = $side * 7.2
+	$cx = $side * 6.6
 	$g.FillEllipse([Drawing.Brushes]::White, [single]($cx - 0.62 * $ir), [single](-4.6 + 0.22 * $iz), [single](0.62 * $ir), [single](0.5 * $iz))
 	$g.FillEllipse([Drawing.Brushes]::White, [single]($cx + 0.22 * $ir), [single](-4.6 - 0.62 * $iz), [single](0.3 * $ir), [single](0.24 * $iz))
 }
@@ -69,7 +69,7 @@ function Face($name, $look) {
 	$g.ScaleTransform(1024 / 38, -1024 / 38)
 	$g.TranslateTransform(0, 2.0)		# the chin is short, so everything sits a little higher
 	Blob $look.shade 90 0 -20 12 5
-	foreach ($s in -1, 1) { Blob $look.blush $look.blushAlpha ($s * 10.6) -9.8 3.4 1.9 }
+	foreach ($s in -1, 1) { Blob $look.blush $look.blushAlpha ($s * 9.8) -9.8 3.2 1.9 }
 	foreach ($s in -1, 1) { Eye $s $look }
 	Curve $look.fold 0.34 @(-0.35, -8.9, 0, -9.1, 0.35, -8.9)		# nose
 	if ($look.smile) {
@@ -161,17 +161,19 @@ New-Canvas 512 320; $g.Clear((Color @(34, 160, 96))); Text 'UNLOCKED' 66 @(255, 
 $pen = New-Object Drawing.Pen ([Drawing.Color]::White), 30; $pen.StartCap = $pen.EndCap = 'Round'; $pen.LineJoin = 'Round'; $g.DrawLines($pen, (Points @(188, 116, 238, 164, 330, 60))); Save-Canvas 'screendone'
 
 # ---------------------------------------------------------------- outside and floor
-New-Canvas 1024 1024	# the school at night behind the windows
+New-Canvas 4096 1024	# the school at night behind the windows, five windows wide (762 each); the moon is only in the first
 $grad = New-Object Drawing.Drawing2D.LinearGradientBrush (New-Object Drawing.PointF 0, 0), (New-Object Drawing.PointF 0, 820), (Color @(22, 36, 88)), (Color @(92, 116, 178))
-$g.FillRectangle($grad, 0, 0, 1024, 1024)
+$g.FillRectangle($grad, 0, 0, 4096, 1024)
 $rng = New-Object Random 9
-for ($i = 0; $i -lt 130; $i++) { $d = 2 + 4 * $rng.NextDouble(); $g.FillEllipse((Brush @(255, 250, 225) $rng.Next(110, 255)), $rng.Next(1024), $rng.Next(560), $d, $d) }
-Blob @(255, 240, 190) 150 270 240 220 220; $g.FillEllipse((Brush @(255, 246, 208)), 196, 166, 148, 148); $g.FillEllipse((Brush @(240, 224, 178)), 232, 196, 30, 26); $g.FillEllipse((Brush @(240, 224, 178)), 282, 250, 22, 20)
-foreach ($c in @(620, 250, 170, 30), @(720, 226, 120, 34), @(150, 430, 190, 28)) { $g.FillEllipse((Brush @(150, 168, 214) 110), $c[0] - $c[2], $c[1] - $c[3], 2 * $c[2], 2 * $c[3]) }
-$g.FillRectangle((Brush @(58, 66, 112)), 540, 520, 500, 340); $g.FillRectangle((Brush @(40, 46, 86)), 525, 500, 500, 30)	# opposite block, some rooms still lit
-foreach ($r in 0, 1, 2) { foreach ($k in 0..4) { $on = $rng.NextDouble() -lt 0.55; $g.FillRectangle((Brush $(if ($on) { @(255, 208, 116) } else { @(36, 44, 84) })), 570 + 90 * $k, 552 + 92 * $r, 60, 56) } }
-for ($i = 0; $i -lt 260; $i++) { $x = $rng.Next(-40, 1064); $y = 810 + $rng.Next(-1, 2) * 40 - [int](110 * [Math]::Abs([Math]::Sin($x / 130.0))) + $rng.Next(60); $r = $rng.Next(34, 74); $t = $rng.NextDouble(); $g.FillEllipse((Brush @([int](24 + 26 * $t), [int](52 + 40 * $t), [int](74 + 34 * $t))), $x - $r, $y - $r, 2 * $r, 2 * $r) }
-$g.FillRectangle((Brush @(30, 58, 76)), 0, 890, 1024, 140)
+for ($i = 0; $i -lt 420; $i++) { $d = 2 + 4 * $rng.NextDouble(); $g.FillEllipse((Brush @(255, 250, 225) $rng.Next(110, 255)), $rng.Next(4096), $rng.Next(560), $d, $d) }
+Blob @(255, 240, 190) 150 250 230 220 220; $g.FillEllipse((Brush @(255, 246, 208)), 180, 160, 140, 140); $g.FillEllipse((Brush @(240, 224, 178)), 212, 188, 28, 28); $g.FillEllipse((Brush @(240, 224, 178)), 262, 240, 20, 20)
+foreach ($c in @(560, 330, 150, 26), @(1000, 250, 190, 30), @(1110, 226, 120, 34), @(1900, 400, 200, 28), @(2650, 190, 170, 30), @(2740, 214, 120, 26), @(3400, 330, 190, 30)) { $g.FillEllipse((Brush @(150, 168, 214) 110), $c[0] - $c[2], $c[1] - $c[3], 2 * $c[2], 2 * $c[3]) }
+foreach ($b in @(820, 520, 620), @(2360, 560, 420), @(3160, 500, 600)) {	# school blocks, some rooms still lit
+	$g.FillRectangle((Brush @(58, 66, 112)), $b[0], $b[1], $b[2], 380); $g.FillRectangle((Brush @(40, 46, 86)), ($b[0] - 15), ($b[1] - 20), ($b[2] + 30), 30)
+	for ($k = 0; $k -lt [int](($b[2] - 40) / 92); $k++) { foreach ($r in 0, 1, 2) { $on = $rng.NextDouble() -lt 0.45; $g.FillRectangle((Brush $(if ($on) { @(255, 208, 116) } else { @(36, 44, 84) })), ($b[0] + 32 + 92 * $k), ($b[1] + 36 + 92 * $r), 60, 56) } }
+}
+for ($i = 0; $i -lt 1000; $i++) { $x = $rng.Next(-40, 4136); $y = 830 + $rng.Next(-1, 2) * 40 - [int](100 * [Math]::Abs([Math]::Sin($x / 210.0))) + $rng.Next(60); $r = $rng.Next(34, 74); $t = $rng.NextDouble(); $g.FillEllipse((Brush @([int](24 + 26 * $t), [int](52 + 40 * $t), [int](74 + 34 * $t))), $x - $r, $y - $r, 2 * $r, 2 * $r) }
+$g.FillRectangle((Brush @(30, 58, 76)), 0, 910, 4096, 120)
 Save-Canvas 'view'
 foreach ($r in 0, 1) {
 	New-Canvas 1024 700

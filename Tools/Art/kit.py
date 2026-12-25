@@ -15,6 +15,8 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.geometry import tessellate_polygon
 
+import overlap
+
 OUT = "D:/UE/IdentityVI/Saved/ArtSource"
 WHITE = (1.0, 1.0, 1.0)
 
@@ -296,6 +298,10 @@ def box_uv(part, face_normals, rng):
 
 def save(name, parts, ao=0.75, ao_distance=45.0, folder="Meshes"):
     parts = [p for p in _flat(parts)]
+    if all(p.w is None for p in parts):
+        moved = overlap.separate(parts)
+        if moved:
+            print(f"ART {name}: moved {moved} faces that would flicker")
     rng = random.Random(name)
     tris, points = [], []
     for p in parts:

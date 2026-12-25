@@ -16,9 +16,9 @@ from kit import _flat
 P = {k: np.array(v) for k, v in chibi.positions().items()}
 B = {n: {n: 1.0} for n in P}
 HEAD = np.array([0.0, 0.0, 0.0])
-RADII = np.array([17.0, 15.6, 16.2])
+RADII = np.array([15.6, 15.2, 16.8])
 HEAD_SCALE = 1.62
-HEAD_CENTER = np.array([0.0, P["head"][1] + 0.6, 109.0])
+HEAD_CENTER = np.array([0.0, P["head"][1] + 0.6, 110.5])
 STEEL, SHIRT, NAVY, BLACK = (0.75, 0.77, 0.80), (0.88, 0.90, 0.94), (0.06, 0.11, 0.27), (0.045, 0.04, 0.05)
 
 
@@ -202,15 +202,15 @@ def head(name, skin):
     for v in skull.v:
         d = -v[2] / RADII[2]
         if d > 0:
-            v[0] *= 1 + 0.05 * math.sin(math.pi * min(1, d * 1.5)) - 0.30 * d ** 4
+            v[0] *= 1 + 0.15 * math.sin(math.pi * min(1, d * 1.05))
             v[1] += 1.2 * d * d
-            v[2] *= 1 - 0.05 * d
+            v[2] *= 1 - 0.03 * d
         if v[1] > 0:        # flatter front, so the big eyes do not wrap around the sides
             v[1] *= 1 - 0.07 * math.exp(-(v[0] / 11) ** 2 - ((v[2] + 1.5) / 9) ** 2)
             v[1] += 0.55 * math.exp(-(v[0] / 1.5) ** 2 - ((v[2] + 6.7) / 1.3) ** 2)
     skull.uv = [(0.5 + (v[0] / 38 if v[1] > -1 else math.copysign(0.495, v[0])), 0.5 - v[2] / 38) for v in skull.v]
     skull.ao = False
-    ears = [ellipsoid(s * 16.9, -0.6, -4.0, 1.7, 2.9, 3.6, "Skin", shade(skin, 0.95), 16, 10) for s in (-1, 1)]
+    ears = [ellipsoid(s * 15.6, -0.6, -3.6, 1.7, 2.9, 3.6, "Skin", shade(skin, 0.95), 16, 10) for s in (-1, 1)]
     return [skull] + ears
 
 
@@ -267,7 +267,7 @@ def shine(parts):
     return parts
 
 
-def glasses(rx, rz, color, square=False, x0=7.2, z=-2.7):
+def glasses(rx, rz, color, square=False, x0=6.6, z=-2.7):
     parts = []
 
     def front(x, h):
@@ -283,7 +283,7 @@ def glasses(rx, rz, color, square=False, x0=7.2, z=-2.7):
             x, h = s * x0 + rx * c, z + rz * q
             ring.append((x, max(front(x, h), 8.8), h))
         parts.append(tube(ring, 0.5, "Gloss", color, 8, 1))
-        parts.append(tube([(s * (x0 + rx), front(x0 + rx, z), z + 1), (s * 17.0, 5, z + 1.5), (s * 17.9, -1, z + 1)], 0.45, "Gloss", color, 8, 3))
+        parts.append(tube([(s * (x0 + rx), front(x0 + rx, z), z + 1), (s * 15.6, 5, z + 1.5), (s * 16.5, -1, z + 1)], 0.45, "Gloss", color, 8, 3))
     parts.append(tube([(-x0 + rx, front(x0 - rx, z), z + 0.8), (0, front(0, z) + 0.2, z + 1.4), (x0 - rx, front(x0 - rx, z), z + 0.8)], 0.5, "Gloss", color, 8, 3))
     return parts
 
@@ -331,10 +331,10 @@ def scholar():
     skin, brown = linear((255, 229, 210)), (0.30, 0.135, 0.062)
     hair = [cap(brown, lambda a: 0.50 if a < 48 else 0.50 - 1.0 * min(1, (a - 48) / 80), 1.08)]
     for k, a in enumerate((100, 128, 156, 180, 204, 232, 260)):
-        hair.append(sweep(a, 0.55, a, -0.62, 6.2, shade(brown, 1 + 0.18 * (k % 2)), tip=1.08))
+        hair.append(sweep(a, 0.55, a, -0.62, 6.2, shade(brown, 1 + 0.18 * (k % 2)), bulge=1.13, tip=1.08))
     for s in (-1, 1):
-        hair.append(sweep(s * 60, 0.62, s * 76, -0.22, 4.8, shade(brown, 1.12)))
-    for k, (a0, a1, h1) in enumerate(((-34, -50, 0.20), (-16, -26, 0.16), (4, -2, 0.22), (20, 24, 0.14), (36, 50, 0.20))):
+        hair.append(sweep(s * 60, 0.62, s * 78, -0.22, 4.8, shade(brown, 1.12), bulge=1.11, tip=1.07))
+    for k, (a0, a1, h1) in enumerate(((-34, -50, 0.26), (-16, -26, 0.28), (4, -2, 0.33), (20, 24, 0.27), (36, 50, 0.26))):
         hair.append(sweep(a0, 0.90, a1, h1, 5.4, shade(brown, 1.0 + 0.22 * (k % 2)), bulge=1.19, tip=1.12))
     hair.append(petal([around(10, 0.96, 1.05), around(20, 0.98, 1.22), around(70, 0.93, 1.40)], 2.0, brown))
     parts = on_neck([head("Scholar", skin), shine(hair), glasses(5.4, 5.6, (0.06, 0.05, 0.07))]) + neck(skin)
@@ -398,10 +398,10 @@ def monitor():
     hair = [cap(hair_c, lambda a: 0.48 if a < 46 else 0.48 - 1.0 * min(1, (a - 46) / 80), 1.08)]
     for k, a in enumerate((104, 130, 156, 180, 204, 230, 256)):       # combed up to the ponytail
         hair.append(sweep(a, -0.50, 180 + (a - 180) * 0.25, 0.52, 5.6, shade(hair_c, 1 + 0.16 * (k % 2)), lift=1.06, bulge=1.13, tip=1.10))
-    for k, (a0, a1, h1) in enumerate(((-40, -48, 0.10), (-22, -30, 0.15), (-7, -10, 0.20), (8, 9, 0.20), (22, 29, 0.15), (40, 47, 0.10))):
+    for k, (a0, a1, h1) in enumerate(((-40, -48, 0.18), (-22, -30, 0.26), (-7, -10, 0.32), (8, 9, 0.32), (22, 29, 0.26), (40, 47, 0.18))):
         hair.append(sweep(a0, 0.88, a1, h1, 4.8, shade(hair_c, 1.0 + 0.20 * (k % 2)), bulge=1.18, tip=1.12, full=0.6))
     for s in (-1, 1):       # long strands in front of the ears
-        hair.append(petal([around(s * 54, 0.66, 1.08), around(s * 66, 0.20, 1.18), around(s * 66, -0.35, 1.17), (s * 15.0, 7.0, -17.5)], 3.6, shade(hair_c, 1.1), full=0.55))
+        hair.append(petal([around(s * 54, 0.66, 1.08), around(s * 68, 0.20, 1.12), around(s * 68, -0.35, 1.11), (s * 13.6, 7.0, -18.0)], 3.6, shade(hair_c, 1.1), full=0.55))
     root = around(180, 0.60, 1.12)
     tail = [root, root + (0, -5.5, 2.2), root + (0, -10.5, -4), root + (0.8, -10.5, -15), root + (2.0, -6.5, -25), root + (3.2, -7.5, -31)]
     hair.append(loft([(*p, r, r * 0.85) for p, r in zip(tail, (2.2, 5.0, 7.2, 6.6, 3.8, 0.2))], "Hair", hair_c, 20, 6, up=(1, 0, 0)))
