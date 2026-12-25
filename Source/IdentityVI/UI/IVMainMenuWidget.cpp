@@ -15,6 +15,30 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "UI/IVUIKit.h"
 
+namespace
+{
+	FString DescribeJoinFailure(const FString& Detail)
+	{
+		if (Detail == TEXT("InvalidCode"))
+		{
+			return TEXT("That room code is not right. Check it with the host.");
+		}
+		if (Detail == TEXT("NoSuchRoom"))
+		{
+			return TEXT("No room with that code. It may have closed.");
+		}
+		if (Detail == TEXT("OnlineFailed"))
+		{
+			return TEXT("Could not reach the online service. Check your internet connection.");
+		}
+		if (Detail == TEXT("OnlineOff"))
+		{
+			return TEXT("This copy of the game cannot join online rooms. Get the latest version from the host.");
+		}
+		return TEXT("Could not join (") + Detail + TEXT(").");
+	}
+}
+
 void UIVMainMenuWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
@@ -76,6 +100,8 @@ void UIVMainMenuWidget::NativeOnInitialized()
 	Column->AddChild(Rooms);
 	IVUI::SetSpacing(*Rooms, FMargin(0.f, 0.f, 0.f, 14.f));
 	Sections.Add(Rooms);
+	// 联机房间只靠房间号，不会出现在附近的列表里
+	Rooms->SetVisibility(GetSessions().IsOnlineAvailable() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
 	UVerticalBox* RoomBox = Tree.ConstructWidget<UVerticalBox>();
 	Rooms->AddChild(RoomBox);
 	UHorizontalBox* RoomHeader = IVUI::AddRow(Tree, *RoomBox, 10.f);
@@ -226,7 +252,7 @@ void UIVMainMenuWidget::HandleSessionEvent(EIVSessionEvent Event, const FString&
 		break;
 	case EIVSessionEvent::JoinFailed:
 		SetBusy(false, FString());
-		SetStatus(Detail == TEXT("InvalidCode") ? FString(TEXT("That room code is not right. It looks like 7K3-9QF.")) : TEXT("Could not join (") + Detail + TEXT(")."), true);
+		SetStatus(DescribeJoinFailure(Detail), true);
 		break;
 	case EIVSessionEvent::Disconnected:
 		SetBusy(false, FString());

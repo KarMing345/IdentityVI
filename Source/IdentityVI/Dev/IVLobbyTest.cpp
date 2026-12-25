@@ -16,6 +16,8 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
+#include "HAL/FileManager.h"
+#include "Online/IVOnlineRooms.h"
 #include "Online/IVRoomCode.h"
 #include "Online/IVSessionSubsystem.h"
 #include "UI/IVUIHUD.h"
@@ -135,7 +137,7 @@ void UIVLobbyTest::BuildHostSteps()
 		{
 			bShown |= It->GetWorld() == GetWorld() && It->GetText().ToString() == Code;
 		}
-		Expect(Code.Len() >= 7 && bShown, TEXT("lobby shows the room code"));
+		Expect(Code.Len() >= FIVOnlineRooms::CodeLength && bShown, TEXT("lobby shows the room code"));
 		FFileHelper::SaveStringToFile(Code, *GetCodeFile());
 		return true;
 	} });
@@ -229,6 +231,19 @@ void UIVLobbyTest::BuildFindSteps()
 	{
 		if (InMenu())
 		{
+			if (GetSessions().IsOnlineAvailable())
+			{
+				// 联机房间不在列表里；和另一个客户端错开登录，否则会抢同一个设备 ID
+				FString Code;
+				const bool bReady = (FDateTime::UtcNow() - IFileManager::Get().GetTimeStamp(*GetCodeFile())).GetTotalSeconds() > 12.0;
+				if (bReady && FFileHelper::LoadFileToString(Code, *GetCodeFile()) && Once())
+				{
+					TypeInto(TEXT("Player"), TEXT("FindPlayer"));
+					TypeInto(TEXT("Room code"), Code);
+					Click(TEXT("Join"));
+				}
+				return false;
+			}
 			const bool bFound = FindButton(TEXT("HostPlayer's room")) != nullptr;
 			if (bFound && Once())
 			{
@@ -271,7 +286,7 @@ void UIVLobbyTest::BuildCodeSteps()
 		if (InMenu() && Once())
 		{
 			GetSessions().OnSessionEvent.AddUniqueDynamic(this, &UIVLobbyTest::HandleSessionEvent);
-			for (const TCHAR* Bad : { TEXT(""), TEXT("12345"), TEXT("127.0.0.1"), TEXT("/Game/IVI/Maps/L_Library?listen"), TEXT("ABCDEFGHJ") })
+			for (const TCHAR* Bad : { TEXT(""), TEXT("1234"), TEXT("127.0.0.1"), TEXT("/Game/IVI/Maps/L_Library?listen"), TEXT("ABCDEFGHJ") })
 			{
 				JoinFailures = 0;
 				GetSessions().JoinByCode(Bad);
@@ -438,6 +453,13 @@ void UIVLobbyTest::CheckRoomCodes()
 		}
 	}
 	Expect(Seen.Num() == 12 * IVRoomCode::PortCount, TEXT("every room has its own code"));
+
+	// 联机房间号，以及连接用的地址能通过引擎的网址解析
+	Expect(FIVOnlineRooms::NormalizeCode(TEXT(" 7k-3oL ")) == TEXT("7K301"), TEXT("online code is cleaned up"));
+	Expect(FIVOnlineRooms::NormalizeCode(TEXT("7K39QF")).IsEmpty() && FIVOnlineRooms::NormalizeCode(TEXT("7K3/F")).IsEmpty(), TEXT("other codes are not online codes"));
+	const FString Peer = TEXT("EOS:0002aabbccddeeff00112233445566ff");
+	const FURL PeerUrl(nullptr, *FString::Printf(TEXT("[%s]"), *Peer), TRAVEL_Absolute);
+	Expect(PeerUrl.Valid && PeerUrl.Host == Peer, TEXT("online address survives the engine: ") + PeerUrl.Host);
 
 	// 打错一个字，多数要能当场发现
 	const FString Letters(TEXT("0123456789ABCDEFGHJKMNPQRSTVWXYZ"));

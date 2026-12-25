@@ -12,3 +12,6 @@ Saved/
 *.VC.db
 
 __pycache__/
+
+# Epic Online Services keys: they ship inside the game, but should not end up in a public repository
+Config/Windows/

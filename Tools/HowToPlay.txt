@@ -3,9 +3,10 @@ IDENTITY VI - 怎么玩
 
 启动：双击 IdentityVI.exe。如果提示缺少组件，先运行 Engine\Extras\Redist\en-us 里的安装程序。
 
-联机（所有人要在同一个 Wi-Fi / 网络）
+联机
 1. 房主：填名字 -> Host a room。Windows 防火墙询问时，允许"专用网络"。
-   大厅左上角会显示 6 位房间号（ROOM CODE），发给朋友。
+   大厅左上角会显示房间号（ROOM CODE），发给朋友。
+   5 位：朋友在任何网络都能进。6 位或以上（same Wi-Fi）：朋友要和你在同一个 Wi-Fi。
 2. 其他人：在主菜单输入房间号 -> Join。
 3. 每人选一个角色 -> Ready -> 房主按 Start match。
    人数不够 4 人时，房主点 Match size 调小。

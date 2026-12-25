@@ -510,14 +510,17 @@ void UIVSmokeTest::BuildMechanicsSteps()
 			GiveOrders(TEXT("Athlete=Run;Monitor=Ability0"));
 		},
 		[=] { return SpeedIs(Athlete, Config().StudentRunSpeed * 1.2f); } });
-	Steps.Add({ TEXT("teacher uses both abilities"),
+	Steps.Add({ TEXT("athlete is running before the roll call"),
 		[=, this]
 		{
 			PlaceNear(Monitor, Second->GetActorLocation(), 130.0);
 			PlaceNear(Athlete, Lane, 0.0);
 			PlaceNear(Teacher, Lane + FVector(600.0, 0.0, 0.0), 0.0);
-			GiveOrders(TEXT("Athlete=Run;Teacher=Aim,Ability0,Ability1"));
+			GiveOrders(TEXT("Athlete=Run"));
 		},
+		[=, this] { return Athlete->GetVelocity().Size2D() > Config().StudentRunSpeed * 0.5f; } });
+	Steps.Add({ TEXT("teacher uses both abilities"),
+		[this] { GiveOrders(TEXT("Athlete=Run;Teacher=Aim,Ability0,Ability1")); },
 		[=, this]
 		{
 			return SpeedIs(Athlete, Config().StudentRunSpeed * 0.65f) && Teacher->GetAbilities()->GetCooldownRemaining(0) > 0.f

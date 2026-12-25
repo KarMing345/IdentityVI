@@ -163,6 +163,10 @@ namespace IVRoomCode
 
 	FString Format(const FString& Code)
 	{
+		if (Code.Len() < ShortLength)
+		{
+			return Code;
+		}
 		return Code.Left(Code.Len() / 2) + TEXT("-") + Code.Mid(Code.Len() / 2);
 	}
 

@@ -8,6 +8,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Engine/NetDriver.h"
 #include "Kismet/GameplayStatics.h"
+#include "Online/IVOnlineRooms.h"
 #include "Online/IVRoomCode.h"
 #include "Online/OnlineSessionNames.h"
 #include "IPAddress.h"
@@ -60,7 +61,7 @@ namespace
 		}
 		if (Reason.Contains(TEXT("Timeout")) || Reason.Contains(TEXT("timed out")))
 		{
-			return TEXT("Connection timed out. Check the room code, and that you are on the same Wi-Fi as the host.");
+			return TEXT("Connection timed out. Check the room code. If it has 6 letters, you must be on the same Wi-Fi as the host.");
 		}
 		return TEXT("Disconnected: ") + Reason;
 	}
@@ -78,6 +79,7 @@ void UIVSessionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 void UIVSessionSubsystem::Deinitialize()
 {
+	Online.Reset();
 	if (GEngine)
 	{
 		GEngine->OnNetworkFailure().Remove(NetworkFailureHandle);
@@ -98,6 +100,51 @@ bool UIVSessionSubsystem::IsLan() const
 }
 
 void UIVSessionSubsystem::HostGame()
+{
+	OnlineCode.Reset();
+	if (!FIVOnlineRooms::IsConfigured())
+	{
+		HostNearby();
+		return;
+	}
+	DestroyExistingSession();
+	GetOnline().OpenRoom([Weak = TWeakObjectPtr<UIVSessionSubsystem>(this), Request = ++OnlineRequest](const FString& Code)
+	{
+		UIVSessionSubsystem* Self = Weak.Get();
+		if (!Self)
+		{
+			return;
+		}
+		if (Request != Self->OnlineRequest)
+		{
+			Self->GetOnline().CloseRoom();	// 玩家已经按了取消
+			return;
+		}
+		if (Code.IsEmpty())
+		{
+			Self->HostNearby();	// 连不上网络服务时，同一个 Wi-Fi 仍然能玩
+			return;
+		}
+		Self->OnlineCode = Code;
+		UGameplayStatics::OpenLevel(Self->GetWorld(), FName(*Self->LobbyMapPath), true, TEXT("listen"));
+	});
+}
+
+FIVOnlineRooms& UIVSessionSubsystem::GetOnline()
+{
+	if (!Online)
+	{
+		Online = MakeShared<FIVOnlineRooms>();
+	}
+	return *Online;
+}
+
+bool UIVSessionSubsystem::IsOnlineAvailable() const
+{
+	return FIVOnlineRooms::IsConfigured();
+}
+
+void UIVSessionSubsystem::HostNearby()
 {
 	const IOnlineSessionPtr Sessions = GetSessions();
 	if (!Sessions.IsValid())
@@ -168,7 +215,7 @@ void UIVSessionSubsystem::HandleSessionCreated(FName SessionName, bool bSuccess)
 	}
 	if (bSuccess)
 	{
-		UGameplayStatics::OpenLevel(GetWorld(), FName(*LobbyMapPath), true, TEXT("listen"));
+		UGameplayStatics::OpenLevel(GetWorld(), FName(*LobbyMapPath), true, TEXT("listen?bIsLanMatch"));	// 登录过 EOS 后，要指明这是局域网房间
 	}
 	else
 	{
@@ -284,6 +331,30 @@ void UIVSessionSubsystem::HandleJoined(FName SessionName, EOnJoinSessionComplete
 
 void UIVSessionSubsystem::JoinByCode(const FString& Code)
 {
+	if (const FString Room = FIVOnlineRooms::NormalizeCode(Code); !Room.IsEmpty())
+	{
+		if (!FIVOnlineRooms::IsConfigured())
+		{
+			OnSessionEvent.Broadcast(EIVSessionEvent::JoinFailed, TEXT("OnlineOff"));
+			return;
+		}
+		GetOnline().FindRoom(Room, [Weak = TWeakObjectPtr<UIVSessionSubsystem>(this), Request = ++OnlineRequest](const FString& Address, const FString& Error)
+		{
+			UIVSessionSubsystem* Self = Weak.Get();
+			if (!Self || Request != Self->OnlineRequest)
+			{
+				return;
+			}
+			if (Address.IsEmpty())
+			{
+				Self->OnSessionEvent.Broadcast(EIVSessionEvent::JoinFailed, Error);
+				return;
+			}
+			Self->DestroyExistingSession();
+			Self->JoinByAddress(Address);
+		});
+		return;
+	}
 	const FString Address = IVRoomCode::Decode(Code);
 	if (Address.IsEmpty())
 	{
@@ -299,7 +370,7 @@ void UIVSessionSubsystem::JoinByAddress(const FString& Address)
 	APlayerController* Player = GetGameInstance()->GetFirstLocalPlayerController();
 	const FString Trimmed = Address.TrimStartAndEnd();
 	// 只接受 主机名或 IP[:端口]，避免把别的内容当成地图或命令打开
-	const bool bValid = !Trimmed.IsEmpty() && Algo::AllOf(Trimmed, [](TCHAR Char) { return FChar::IsAlnum(Char) || Char == TEXT('.') || Char == TEXT(':') || Char == TEXT('-'); });
+	const bool bValid = !Trimmed.IsEmpty() && Algo::AllOf(Trimmed, [](TCHAR Char) { return FChar::IsAlnum(Char) || Char == TEXT('.') || Char == TEXT(':') || Char == TEXT('-') || Char == TEXT('[') || Char == TEXT(']'); });
 	if (!Player || !bValid)
 	{
 		OnSessionEvent.Broadcast(EIVSessionEvent::JoinFailed, TEXT("InvalidAddress"));
@@ -317,6 +388,12 @@ void UIVSessionSubsystem::LeaveGame()
 
 void UIVSessionSubsystem::DestroyExistingSession()
 {
+	++OnlineRequest;	// 还在等的联机请求作废
+	OnlineCode.Reset();
+	if (Online)
+	{
+		Online->CloseRoom();
+	}
 	if (const IOnlineSessionPtr Sessions = GetSessions(); Sessions.IsValid() && Sessions->GetNamedSession(NAME_GameSession))
 	{
 		Sessions->DestroySession(NAME_GameSession);
@@ -385,12 +462,20 @@ FString UIVSessionSubsystem::MakeRoomCode(bool bVpn) const
 
 FString UIVSessionSubsystem::GetRoomCode() const
 {
+	if (!OnlineCode.IsEmpty())
+	{
+		return OnlineCode;
+	}
 	const FString Code = MakeRoomCode(false);
 	return Code.IsEmpty() ? MakeRoomCode(true) : Code;
 }
 
 FString UIVSessionSubsystem::GetVpnRoomCode() const
 {
+	if (!OnlineCode.IsEmpty())
+	{
+		return FString();
+	}
 	const FString Code = MakeRoomCode(true);
 	return Code == GetRoomCode() ? FString() : Code;
 }

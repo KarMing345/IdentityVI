@@ -103,7 +103,7 @@ void UIVLobbyWidget::BuildHeader(bool bHost)
 		IVUI::AddText(Tree, *Chip(TEXT("IconNetwork"), IVUI::Coral), TEXT("No network found, so others cannot join"), 14, IVUI::TextColor, 0.f);
 		return;
 	}
-	CodeChip(TEXT("ROOM CODE"), Code, 24);
+	CodeChip(Sessions->IsOnlineRoom() ? TEXT("ROOM CODE") : TEXT("ROOM CODE (same Wi-Fi)"), Code, 24);
 	if (const FString VpnCode = Sessions->GetVpnRoomCode(); !VpnCode.IsEmpty())
 	{
 		CodeChip(TEXT("For friends on your VPN"), VpnCode, 14);
