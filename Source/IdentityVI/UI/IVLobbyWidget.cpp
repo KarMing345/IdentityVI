@@ -17,6 +17,7 @@
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "Online/IVRoomCode.h"
 #include "Online/IVSessionSubsystem.h"
 #include "TimerManager.h"
 #include "UI/IVUIKit.h"
@@ -86,17 +87,27 @@ void UIVLobbyWidget::BuildHeader(bool bHost)
 	{
 		return;
 	}
-	const TArray<FString> Addresses = GetGameInstance()->GetSubsystem<UIVSessionSubsystem>()->GetLocalAddresses();
-	UHorizontalBox* Row = Chip(TEXT("IconNetwork"), Addresses.IsEmpty() ? IVUI::Coral : IVUI::Mint);
-	if (Addresses.IsEmpty())
+	const UIVSessionSubsystem* Sessions = GetGameInstance()->GetSubsystem<UIVSessionSubsystem>();
+	const auto CodeChip = [&](const TCHAR* Title, const FString& Code, int32 FontSize)
 	{
-		IVUI::AddText(Tree, *Row, TEXT("No network found, so others cannot join"), 14, IVUI::TextColor, 0.f);
+		UHorizontalBox* Row = Chip(TEXT("IconDoor"), IVUI::Mint);
+		IVUI::AddText(Tree, *Row, Title, 14, IVUI::Muted, 0.f);
+		const FString Shown = IVRoomCode::Format(Code);
+		UTextBlock* CodeText = IVUI::AddText(Tree, *Row, Shown, FontSize, IVUI::Lamp, 0.f, true);
+		IVUI::SetSpacing(*CodeText, FMargin(10.f, 0.f, 14.f, 0.f), false, VAlign_Center);
+		IVUI::AddButton(Tree, *Row, FString(), IVUI::Raised, [Shown] { FPlatformApplicationMisc::ClipboardCopy(*Shown); }, 0.f, TEXT("IconCopy"), 11);
+	};
+	const FString Code = Sessions->GetRoomCode();
+	if (Code.IsEmpty())
+	{
+		IVUI::AddText(Tree, *Chip(TEXT("IconNetwork"), IVUI::Coral), TEXT("No network found, so others cannot join"), 14, IVUI::TextColor, 0.f);
 		return;
 	}
-	IVUI::AddText(Tree, *Row, TEXT("Friends join with "), 14, IVUI::Muted, 0.f);
-	UTextBlock* AddressText = IVUI::AddText(Tree, *Row, FString::Join(Addresses, TEXT("  or  ")), 14, IVUI::Lamp, 0.f, true);
-	IVUI::SetSpacing(*AddressText, FMargin(0.f, 0.f, 12.f, 0.f), false, VAlign_Center);
-	IVUI::AddButton(Tree, *Row, FString(), IVUI::Raised, [Address = Addresses[0]] { FPlatformApplicationMisc::ClipboardCopy(*Address); }, 0.f, TEXT("IconCopy"), 11);
+	CodeChip(TEXT("ROOM CODE"), Code, 24);
+	if (const FString VpnCode = Sessions->GetVpnRoomCode(); !VpnCode.IsEmpty())
+	{
+		CodeChip(TEXT("For friends on your VPN"), VpnCode, 14);
+	}
 }
 
 void UIVLobbyWidget::BuildCards()

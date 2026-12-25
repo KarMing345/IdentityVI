@@ -32,8 +32,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "IV|Session") void HostGame();
 	UFUNCTION(BlueprintCallable, Category = "IV|Session") void FindGames();
 	UFUNCTION(BlueprintCallable, Category = "IV|Session") void JoinFoundGame(int32 Index);
-	/** 演示现场的保底方案：直接用主机 IP 加入，不经过任何搜索。 */
-	UFUNCTION(BlueprintCallable, Category = "IV|Session") void JoinByAddress(const FString& Address);
+	/** 输入房间号直接加入，不经过搜索。 */
+	UFUNCTION(BlueprintCallable, Category = "IV|Session") void JoinByCode(const FString& Code);
+	/** 内部与测试用；界面上只有房间号。 */
+	void JoinByAddress(const FString& Address);
 	UFUNCTION(BlueprintCallable, Category = "IV|Session") void LeaveGame();
 
 	/** 搜索结果的房主名字，下标用于 JoinFoundGame。 */
@@ -46,12 +48,16 @@ public:
 	/** 会保存到本机，下次启动仍有效。 */
 	UFUNCTION(BlueprintCallable, Category = "IV|Session") void SetPlayerName(const FString& InName);
 
-	/** 本机的局域网地址，给房主念给别人听。可能有多个（VPN、虚拟网卡）。 */
-	UFUNCTION(BlueprintPure, Category = "IV|Session") TArray<FString> GetLocalAddresses() const;
+	/** 房主的房间号；没有网络则为空。 */
+	UFUNCTION(BlueprintPure, Category = "IV|Session") FString GetRoomCode() const;
+	/** 房主开着虚拟局域网（Radmin 等）时，给不在同一个 Wi-Fi 的朋友用的房间号；没有则为空。 */
+	UFUNCTION(BlueprintPure, Category = "IV|Session") FString GetVpnRoomCode() const;
 
 	static constexpr int32 MaxNameLength = 16;
 
 private:
+	TArray<FString> GetLocalAddresses() const;
+	FString MakeRoomCode(bool bVpn) const;
 	void DestroyExistingSession();
 	void HandleTravelFailure(UWorld* World, ETravelFailure::Type FailureType, const FString& ErrorString);
 	IOnlineSessionPtr GetSessions() const;

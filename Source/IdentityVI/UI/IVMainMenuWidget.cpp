@@ -62,6 +62,16 @@ void UIVMainMenuWidget::NativeOnInitialized()
 	}, 14.f, TEXT("IconPlay"), 20);
 	Sections.Add(HostButton);
 
+	UHorizontalBox* Code = IVUI::AddRow(Tree, *Column, 14.f);
+	Sections.Add(Code);
+	UImage* CodeIcon = IVUI::AddImage(Tree, *Code, TEXT("IconDoor"), FVector2D(24.f), IVUI::Sky);
+	IVUI::SetSpacing(*CodeIcon, FMargin(5.f, 0.f, 13.f, 0.f), false, VAlign_Center);
+	CodeInput = IVUI::AddInput(Tree, *Code, TEXT("Room code"));
+	CodeInput->WidgetStyle.SetFont(IVUI::TextFont(20, true));
+	IVUI::SetSpacing(*CodeInput, FMargin(0.f, 0.f, 10.f, 0.f), true, VAlign_Center);
+	CodeInput->OnTextCommitted.AddDynamic(this, &UIVMainMenuWidget::HandleCodeCommitted);
+	JoinButton = IVUI::AddButton(Tree, *Code, TEXT("Join"), IVUI::Sky, [this] { JoinByCode(); }, 0.f, nullptr, 20);
+
 	UBorder* Rooms = IVUI::MakePanel(Tree, IVUI::Glass, FMargin(20.f, 16.f));
 	Column->AddChild(Rooms);
 	IVUI::SetSpacing(*Rooms, FMargin(0.f, 0.f, 0.f, 14.f));
@@ -69,27 +79,14 @@ void UIVMainMenuWidget::NativeOnInitialized()
 	UVerticalBox* RoomBox = Tree.ConstructWidget<UVerticalBox>();
 	Rooms->AddChild(RoomBox);
 	UHorizontalBox* RoomHeader = IVUI::AddRow(Tree, *RoomBox, 10.f);
-	UTextBlock* RoomTitle = IVUI::AddText(Tree, *RoomHeader, TEXT("Rooms on this network"), 15, IVUI::TextColor, 0.f, true);
+	UTextBlock* RoomTitle = IVUI::AddText(Tree, *RoomHeader, TEXT("Open rooms nearby"), 15, IVUI::TextColor, 0.f, true);
 	IVUI::SetSpacing(*RoomTitle, FMargin(0.f), true, VAlign_Center);
 	RefreshButton = IVUI::AddButton(Tree, *RoomHeader, TEXT("Refresh"), IVUI::Raised, [this] { Search(); }, 0.f, TEXT("IconRefresh"), 12);
 	USizeBox* ListSize = Tree.ConstructWidget<USizeBox>();
-	ListSize->SetMinDesiredHeight(116.f);
+	ListSize->SetMinDesiredHeight(104.f);
 	RoomBox->AddChild(ListSize);
 	RoomList = Tree.ConstructWidget<UVerticalBox>();
 	ListSize->AddChild(RoomList);
-
-	UHorizontalBox* Address = IVUI::AddRow(Tree, *Column, 22.f);
-	Sections.Add(Address);
-	UImage* AddressIcon = IVUI::AddImage(Tree, *Address, TEXT("IconNetwork"), FVector2D(24.f), IVUI::Muted);
-	IVUI::SetSpacing(*AddressIcon, FMargin(6.f, 0.f, 12.f, 0.f), false, VAlign_Center);
-	AddressInput = IVUI::AddInput(Tree, *Address, TEXT("192.168.1.23"));
-	IVUI::SetSpacing(*AddressInput, FMargin(0.f, 0.f, 10.f, 0.f), true, VAlign_Center);
-	AddressButton = IVUI::AddButton(Tree, *Address, TEXT("Join by IP"), IVUI::Sky, [this]
-	{
-		GetSessions().SetPlayerName(NameInput->GetText().ToString());
-		SetBusy(true, TEXT("Connecting..."));
-		GetSessions().JoinByAddress(AddressInput->GetText().ToString());
-	}, 0.f);
 
 	// 弹窗要最后加，才会盖在最上面；按钮点下去时才读指针
 	UHorizontalBox* Footer = IVUI::AddRow(Tree, *Column, 0.f);
@@ -172,6 +169,21 @@ void UIVMainMenuWidget::HandleNameCommitted(const FText& Text, ETextCommit::Type
 	NameInput->SetText(FText::FromString(GetSessions().GetPlayerName()));
 }
 
+void UIVMainMenuWidget::HandleCodeCommitted(const FText& Text, ETextCommit::Type Method)
+{
+	if (Method == ETextCommit::OnEnter)
+	{
+		JoinByCode();
+	}
+}
+
+void UIVMainMenuWidget::JoinByCode()
+{
+	GetSessions().SetPlayerName(NameInput->GetText().ToString());
+	SetBusy(true, TEXT("Joining..."));
+	GetSessions().JoinByCode(CodeInput->GetText().ToString());
+}
+
 void UIVMainMenuWidget::Search()
 {
 	ShowRoomNote(TEXT("IconSearch"), TEXT("Searching..."));
@@ -184,7 +196,7 @@ void UIVMainMenuWidget::RebuildRoomList()
 	const TArray<FString> Names = GetSessions().GetFoundGameNames();
 	if (Names.IsEmpty())
 	{
-		ShowRoomNote(TEXT("IconMoon"), TEXT("Nobody is hosting yet. If a friend is, try their IP address below."));
+		ShowRoomNote(TEXT("IconMoon"), TEXT("None found. If a friend is hosting, type their room code above."));
 		return;
 	}
 	RoomList->ClearChildren();
@@ -214,7 +226,7 @@ void UIVMainMenuWidget::HandleSessionEvent(EIVSessionEvent Event, const FString&
 		break;
 	case EIVSessionEvent::JoinFailed:
 		SetBusy(false, FString());
-		SetStatus(Detail == TEXT("InvalidAddress") ? FString(TEXT("Enter an address like 192.168.1.23")) : TEXT("Could not join (") + Detail + TEXT(")."), true);
+		SetStatus(Detail == TEXT("InvalidCode") ? FString(TEXT("That room code is not right. It looks like 7K3-9QF.")) : TEXT("Could not join (") + Detail + TEXT(")."), true);
 		break;
 	case EIVSessionEvent::Disconnected:
 		SetBusy(false, FString());
@@ -225,7 +237,7 @@ void UIVMainMenuWidget::HandleSessionEvent(EIVSessionEvent Event, const FString&
 
 void UIVMainMenuWidget::SetBusy(bool bBusy, const FString& Status)
 {
-	for (UWidget* Widget : TArray<UWidget*>{ HostButton, RefreshButton, AddressButton, NameInput, AddressInput, RoomList })
+	for (UWidget* Widget : TArray<UWidget*>{ HostButton, RefreshButton, JoinButton, NameInput, CodeInput, RoomList })
 	{
 		Widget->SetIsEnabled(!bBusy);
 	}

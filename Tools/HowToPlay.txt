@@ -5,7 +5,8 @@ IDENTITY VI - 怎么玩
 
 联机（所有人要在同一个 Wi-Fi / 网络）
 1. 房主：填名字 -> Host a room。Windows 防火墙询问时，允许"专用网络"。
-2. 其他人：在房间列表点房间；看不到就输入房主大厅里显示的 IP -> Join by IP。
+   大厅左上角会显示 6 位房间号（ROOM CODE），发给朋友。
+2. 其他人：在主菜单输入房间号 -> Join。
 3. 每人选一个角色 -> Ready -> 房主按 Start match。
    人数不够 4 人时，房主点 Match size 调小。
 

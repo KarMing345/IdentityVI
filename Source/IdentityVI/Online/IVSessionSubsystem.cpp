@@ -6,12 +6,15 @@
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "Engine/NetDriver.h"
 #include "Kismet/GameplayStatics.h"
+#include "Online/IVRoomCode.h"
 #include "Online/OnlineSessionNames.h"
 #include "IPAddress.h"
 #include "OnlineSubsystem.h"
 #include "OnlineSubsystemUtils.h"
 #include "SocketSubsystem.h"
+#include "Sockets.h"
 
 namespace
 {
@@ -20,6 +23,30 @@ namespace
 	const FName GameKey(TEXT("IVI_GAME"));
 	const FString GameValue(TEXT("IdentityVI_v1"));
 	const FName HostNameKey(TEXT("IVI_HOST"));
+
+	/** 系统会用哪个地址上网。UDP 的 Connect 只选路线，不会送出任何数据。 */
+	FString FindMainAddress()
+	{
+		ISocketSubsystem* Sockets = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+		FUniqueSocket Probe;
+		if (Sockets)
+		{
+			Probe = Sockets->CreateUniqueSocket(NAME_DGram, TEXT("IVRoute"), FNetworkProtocolTypes::IPv4);
+		}
+		const TSharedPtr<FInternetAddr> Outside = Sockets ? Sockets->GetAddressFromString(TEXT("8.8.8.8")) : nullptr;
+		if (!Probe || !Outside)
+		{
+			return FString();
+		}
+		Outside->SetPort(53);
+		const TSharedRef<FInternetAddr> Own = Sockets->CreateInternetAddr(FNetworkProtocolTypes::IPv4);
+		if (!Probe->Connect(*Outside))
+		{
+			return FString();
+		}
+		Probe->GetAddress(*Own);
+		return Own->ToString(false);
+	}
 
 	FString DescribeReason(const FString& Reason)
 	{
@@ -33,7 +60,7 @@ namespace
 		}
 		if (Reason.Contains(TEXT("Timeout")) || Reason.Contains(TEXT("timed out")))
 		{
-			return TEXT("Connection timed out. Check the address, the Wi-Fi and the host's firewall.");
+			return TEXT("Connection timed out. Check the room code, and that you are on the same Wi-Fi as the host.");
 		}
 		return TEXT("Disconnected: ") + Reason;
 	}
@@ -255,6 +282,18 @@ void UIVSessionSubsystem::HandleJoined(FName SessionName, EOnJoinSessionComplete
 	}
 }
 
+void UIVSessionSubsystem::JoinByCode(const FString& Code)
+{
+	const FString Address = IVRoomCode::Decode(Code);
+	if (Address.IsEmpty())
+	{
+		OnSessionEvent.Broadcast(EIVSessionEvent::JoinFailed, TEXT("InvalidCode"));
+		return;
+	}
+	DestroyExistingSession();
+	JoinByAddress(Address);
+}
+
 void UIVSessionSubsystem::JoinByAddress(const FString& Address)
 {
 	APlayerController* Player = GetGameInstance()->GetFirstLocalPlayerController();
@@ -318,9 +357,42 @@ TArray<FString> UIVSessionSubsystem::GetLocalAddresses() const
 			}
 		}
 	}
-	// 同一个 Wi-Fi 的地址排前面，VPN 之类的排后面
-	Result.StableSort([](const FString& A, const FString& B) { return A.StartsWith(TEXT("192.168.")) && !B.StartsWith(TEXT("192.168.")); });
+	// 真正在上网的那张网卡排最前面，虚拟机之类的网卡排后面
+	const FString Main = FindMainAddress();
+	if (Result.Remove(Main) > 0)
+	{
+		Result.Insert(Main, 0);
+	}
 	return Result;
+}
+
+FString UIVSessionSubsystem::MakeRoomCode(bool bVpn) const
+{
+	int32 Port = IVRoomCode::BasePort;
+	if (UNetDriver* Driver = GetWorld()->GetNetDriver(); Driver && Driver->GetLocalAddr().IsValid())
+	{
+		Port = Driver->GetLocalAddr()->GetPort();
+	}
+	for (const FString& Address : GetLocalAddresses())
+	{
+		if (IVRoomCode::IsVpn(Address) == bVpn)
+		{
+			return IVRoomCode::Encode(Address, Port);
+		}
+	}
+	return FString();
+}
+
+FString UIVSessionSubsystem::GetRoomCode() const
+{
+	const FString Code = MakeRoomCode(false);
+	return Code.IsEmpty() ? MakeRoomCode(true) : Code;
+}
+
+FString UIVSessionSubsystem::GetVpnRoomCode() const
+{
+	const FString Code = MakeRoomCode(true);
+	return Code == GetRoomCode() ? FString() : Code;
 }
 
 void UIVSessionSubsystem::HandleTravelFailure(UWorld* World, ETravelFailure::Type FailureType, const FString& ErrorString)

@@ -8,10 +8,11 @@ $editor = 'C:\Program Files\Epic Games\UE_5.8\Engine\Binaries\Win64\UnrealEditor
 $logs = Join-Path $root 'Saved\Logs\Lobby'
 New-Item -ItemType Directory -Force $logs | Out-Null
 Get-ChildItem $logs -Filter *.log | Remove-Item -Force -Confirm:$false
+Remove-Item "$logs\code.txt" -ErrorAction SilentlyContinue
 
 function Start-Instance($mode, $display = '-nullrhi') {
 	# Separate settings file per process so the test never overwrites the player's saved name.
-	Start-Process $editor -PassThru -WindowStyle Hidden -ArgumentList "`"$project`" -game $display -nosound -unattended -nosplash -IVLobbyTest=$mode `"-GameUserSettingsINI=$logs\$mode.ini`" `"-abslog=$logs\$mode.log`""
+	Start-Process $editor -PassThru -WindowStyle Hidden -ArgumentList "`"$project`" -game $display -nosound -unattended -nosplash -IVLobbyTest=$mode `"-IVCodeFile=$logs\code.txt`" `"-GameUserSettingsINI=$logs\$mode.ini`" `"-abslog=$logs\$mode.log`""
 }
 
 $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
@@ -19,13 +20,13 @@ $processes = @(Start-Instance 'Host' $(if ($Render) { '-windowed -ResX=1280 -Res
 $hostLog = "$logs\Host.log"
 while ((Get-Date) -lt $deadline -and -not $processes[0].HasExited -and -not ((Test-Path $hostLog) -and (Select-String -Path $hostLog -Pattern 'IpNetDriver listening on port' -Quiet))) { Start-Sleep -Milliseconds 500 }
 $processes += Start-Instance 'Find'
-$processes += Start-Instance 'Ip'
+$processes += Start-Instance 'Code'
 while (($processes | Where-Object { -not $_.HasExited }) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
 # Only stops the three processes started above.
 $processes | Where-Object { -not $_.HasExited } | ForEach-Object { "TIMEOUT: stopping $($_.Id)"; Stop-Process -Id $_.Id -Force }
 
 $passed = 0
-foreach ($name in 'Host', 'Find', 'Ip') {
+foreach ($name in 'Host', 'Find', 'Code') {
 	"== $name"
 	Select-String -Path "$logs\$name.log" -CaseSensitive -Pattern 'LOBBYTEST (ok|failed|RESULT)|Fatal error|Ensure condition|Assertion failed|LogIV: (Warning|Error)' |
 		ForEach-Object { $_.Line -replace '^\[[^\]]*\]\[[^\]]*\]', '' }

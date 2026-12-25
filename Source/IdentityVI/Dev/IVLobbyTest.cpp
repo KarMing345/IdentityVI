@@ -15,6 +15,8 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "Misc/FileHelper.h"
+#include "Online/IVRoomCode.h"
 #include "Online/IVSessionSubsystem.h"
 #include "UI/IVUIHUD.h"
 #include "UI/IVUIKit.h"
@@ -60,7 +62,7 @@ void UIVLobbyTest::Initialize(FSubsystemCollectionBase& Collection)
 	}
 	else
 	{
-		BuildIpSteps();
+		BuildCodeSteps();
 	}
 	StepStartTime = FPlatformTime::Seconds();
 	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UIVLobbyTest::Tick), 0.25f);
@@ -123,6 +125,19 @@ void UIVLobbyTest::BuildHostSteps()
 		GetPlayer()->ServerSetRequiredPlayers(3);
 		GetPlayer()->ServerStartMatch();
 		return GetLobby()->GetRequiredPlayers() == 3 && !GetLobby()->GetStartBlocker().IsEmpty();
+	} });
+	Steps.Add({ TEXT("room codes survive a round trip, the lobby shows one"), [this]
+	{
+		CheckRoomCodes();
+		const FString Code = IVRoomCode::Format(GetSessions().GetRoomCode());
+		bool bShown = false;
+		for (TObjectIterator<UTextBlock> It; It; ++It)
+		{
+			bShown |= It->GetWorld() == GetWorld() && It->GetText().ToString() == Code;
+		}
+		Expect(Code.Len() >= 7 && bShown, TEXT("lobby shows the room code"));
+		FFileHelper::SaveStringToFile(Code, *GetCodeFile());
+		return true;
 	} });
 	AddPickRole(TEXT("host picks a student"), false);
 	Steps.Add({ TEXT("lobby fills up"), [this]
@@ -249,23 +264,30 @@ void UIVLobbyTest::BuildFindSteps()
 	Steps.Add({ TEXT("host leaves, client lands in the menu"), [this] { return InMenu(); } });
 }
 
-void UIVLobbyTest::BuildIpSteps()
+void UIVLobbyTest::BuildCodeSteps()
 {
-	Steps.Add({ TEXT("rejects a bad address"), [this]
+	Steps.Add({ TEXT("refuses codes that are not right"), [this]
 	{
 		if (InMenu() && Once())
 		{
-			GetSessions().JoinByAddress(TEXT("/Game/IVI/Maps/L_Library?listen"));
+			GetSessions().OnSessionEvent.AddUniqueDynamic(this, &UIVLobbyTest::HandleSessionEvent);
+			for (const TCHAR* Bad : { TEXT(""), TEXT("12345"), TEXT("127.0.0.1"), TEXT("/Game/IVI/Maps/L_Library?listen"), TEXT("ABCDEFGHJ") })
+			{
+				JoinFailures = 0;
+				GetSessions().JoinByCode(Bad);
+				Expect(JoinFailures == 1, FString(TEXT("refused: ")) + Bad);
+			}
 		}
 		return InMenu() && FPlatformTime::Seconds() - StepStartTime > 1.0;
 	} });
-	Steps.Add({ TEXT("joins by IP address"), [this]
+	Steps.Add({ TEXT("types the room code and joins"), [this]
 	{
-		if (InMenu() && Once())
+		FString Code;
+		if (InMenu() && FFileHelper::LoadFileToString(Code, *GetCodeFile()) && !Code.IsEmpty() && Once())
 		{
-			TypeInto(TEXT("Player"), TEXT("IpPlayer"));
-			TypeInto(TEXT("192.168.1.23"), TEXT("127.0.0.1"));
-			Click(TEXT("Join by IP"));
+			TypeInto(TEXT("Player"), TEXT("CodePlayer"));
+			TypeInto(TEXT("Room code"), TEXT(" ") + Code.ToLower() + TEXT(" "));	// 小写和空格也要能用
+			Click(TEXT("Join"));
 		}
 		return GetLobby() && GetPlayer() && GetOwnState();
 	} });
@@ -305,7 +327,9 @@ void UIVLobbyTest::BuildIpSteps()
 		{
 			LastEventDetail.Reset();
 			GetSessions().OnSessionEvent.AddUniqueDynamic(this, &UIVLobbyTest::HandleSessionEvent);
-			GetSessions().JoinByAddress(TEXT("127.0.0.1"));
+			FString Code;
+			FFileHelper::LoadFileToString(Code, *GetCodeFile());
+			GetSessions().JoinByCode(Code);
 		}
 		Expect(!GetLobby() && !GetWorld()->GetGameState<AIVGameState>(), TEXT("never enters the running match"));
 		return InMenu() && LastEventDetail.Contains(TEXT("already in a match"));
@@ -394,8 +418,52 @@ void UIVLobbyTest::AddCheckBackInLobby(const FString& Name, bool bTeacher)
 	} });
 }
 
+FString UIVLobbyTest::GetCodeFile()
+{
+	FString File;
+	FParse::Value(FCommandLine::Get(), TEXT("IVCodeFile="), File);
+	return File;
+}
+
+void UIVLobbyTest::CheckRoomCodes()
+{
+	TSet<FString> Seen;
+	for (const TCHAR* Address : { TEXT("192.168.0.1"), TEXT("192.168.255.255"), TEXT("172.16.0.0"), TEXT("172.31.255.254"), TEXT("10.0.0.1"), TEXT("10.255.255.255"), TEXT("26.1.2.3"), TEXT("25.200.1.9"), TEXT("100.64.0.5"), TEXT("100.127.255.255"), TEXT("161.139.20.7"), TEXT("255.255.255.255") })
+	{
+		for (int32 Port = IVRoomCode::BasePort; Port < IVRoomCode::BasePort + IVRoomCode::PortCount; ++Port)
+		{
+			const FString Code = IVRoomCode::Encode(Address, Port);
+			Expect(IVRoomCode::Decode(IVRoomCode::Format(Code)) == FString::Printf(TEXT("%s:%d"), Address, Port), FString(TEXT("room code round trip for ")) + Address);
+			Seen.Add(Code);
+		}
+	}
+	Expect(Seen.Num() == 12 * IVRoomCode::PortCount, TEXT("every room has its own code"));
+
+	// 打错一个字，多数要能当场发现
+	const FString Letters(TEXT("0123456789ABCDEFGHJKMNPQRSTVWXYZ"));
+	const FString Good = IVRoomCode::Encode(TEXT("192.168.1.23"), IVRoomCode::BasePort);
+	int32 Caught = 0;
+	int32 Total = 0;
+	for (int32 Index = 0; Index < Good.Len(); ++Index)
+	{
+		for (const TCHAR Letter : Letters)
+		{
+			FString Typo = Good;
+			Typo[Index] = Letter;
+			if (Typo != Good)
+			{
+				++Total;
+				Caught += IVRoomCode::Decode(Typo).IsEmpty() ? 1 : 0;
+			}
+		}
+	}
+	UE_LOG(LogIV, Display, TEXT("LOBBYTEST ok: %d of %d typos noticed at once"), Caught, Total);
+	Expect(Caught * 10 > Total * 6, TEXT("most typos are noticed at once"));
+}
+
 void UIVLobbyTest::HandleSessionEvent(EIVSessionEvent Event, const FString& Detail)
 {
+	JoinFailures += Event == EIVSessionEvent::JoinFailed ? 1 : 0;
 	if (Event == EIVSessionEvent::Disconnected)
 	{
 		LastEventDetail = Detail;

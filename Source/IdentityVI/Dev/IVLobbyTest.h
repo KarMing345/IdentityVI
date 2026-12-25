@@ -14,7 +14,7 @@ class UIVMatchConfig;
 /**
  * 菜单 → 大厅 → 对局 → 大厅 → 菜单 的多进程测试，用 Tools/RunLobbyTest.ps1 启动。
  * 命令行 -IVLobbyTest=Host|Find|Ip 决定本进程扮演谁：
- * Host 建房，Find 用局域网搜索加入，Ip 用地址加入（第二轮中途离开，再尝试闯入进行中的对局）。
+ * Host 建房，Find 用局域网搜索加入，Code 输入房间号加入（第二轮中途离开，再尝试闯入进行中的对局）。
  */
 UCLASS()
 class UIVLobbyTest : public UGameInstanceSubsystem
@@ -38,7 +38,10 @@ private:
 	bool Tick(float DeltaTime);
 	void BuildHostSteps();
 	void BuildFindSteps();
-	void BuildIpSteps();
+	void BuildCodeSteps();
+	void CheckRoomCodes();
+	static FString GetCodeFile();
+	int32 JoinFailures = 0;
 	/** 三个进程共用：选位置并准备好。 */
 	void AddPickRole(const FString& Name, bool bTeacher);
 	void AddCheckMatch(const FString& Name, bool bTeacher);
