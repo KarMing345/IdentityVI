@@ -53,6 +53,11 @@ private:
 	bool TeacherSaw(EIVRevealReason Reason) const;
 	bool FindLane(const FVector& AwayFrom, FVector& OutMiddle) const;
 	void Shot(const FString& Name) const;
+	/** -IVCloseUp：用侧前方的镜头连拍老师和第一个学生，检查动作。 */
+	void TickCloseUp();
+	double NextCloseUp = 0.0;
+	int32 CloseUpIndex = 0;
+	float CloseUpCarrySeconds = 0.f;
 	void AssignTestTeams(AIVGameState& Match) const;
 	void CheckSetup();
 	void LogLocalSummary(const AIVGameState& Match, const AIVPlayerController& Player) const;

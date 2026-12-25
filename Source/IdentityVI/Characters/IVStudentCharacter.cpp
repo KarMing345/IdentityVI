@@ -185,24 +185,32 @@ void AIVStudentCharacter::HandleStateChanged(EIVStudentState OldState, EIVStuden
 	}
 }
 
+FName AIVStudentCharacter::GetMoveName(const TCHAR* Move) const
+{
+	const TCHAR* Prefix = ShownRole == EIVStudentRole::Scholar ? TEXT("Scholar_") : ShownRole == EIVStudentRole::Athlete ? TEXT("Athlete_") : ShownRole == EIVStudentRole::Monitor ? TEXT("Monitor_") : TEXT("");
+	return FName(FString(Prefix) + Move);
+}
+
+void AIVStudentCharacter::PlayAbilityVisuals(uint8 Slot) const
+{
+	IVFeedback::PlayAction(*this, GetMoveName(TEXT("Ability")));
+}
+
 void AIVStudentCharacter::PlayStateVisuals(EIVStudentState OldState, EIVStudentState NewState)
 {
 	switch (NewState)
 	{
-	case EIVStudentState::Downed:
-		IVFeedback::PlayAnim(*this, TEXT("Death/MM_Death_Front_01"), 1.5f, true);
-		break;
-	case EIVStudentState::Carried:
-		break;	// 保持倒下的姿势
+	case EIVStudentState::Healthy:
+		break;	// 刚治好，不打断正在做的动作
 	case EIVStudentState::Warned:
 		if (OldState == EIVStudentState::Healthy)
 		{
-			IVFeedback::PlayAnim(*this, TEXT("Rifle/HitReact/MM_HitReact_Front_Med_01"));
+			IVFeedback::PlayAction(*this, TEXT("Hit"));
 			break;
 		}
 		[[fallthrough]];
 	default:
-		IVFeedback::StopAnim(*this);
+		IVFeedback::StopAction(*this);
 		break;
 	}
 }

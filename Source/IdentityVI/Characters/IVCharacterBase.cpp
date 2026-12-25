@@ -4,6 +4,7 @@
 #include "Components/IVAbilityComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/IVInteractionComponent.h"
+#include "Core/IVFeedback.h"
 #include "Core/IVSettings.h"
 #include "Data/IVMatchConfig.h"
 #include "Engine/LocalPlayer.h"
@@ -72,6 +73,7 @@ void AIVCharacterBase::VaultTo(const FVector& Destination)
 
 void AIVCharacterBase::MulticastVaulted_Implementation(FVector From, FVector To)
 {
+	IVFeedback::PlayAction(*this, TEXT("Vault"), true);
 	if (IsLocallyControlled() && !HasAuthority())
 	{
 		SetActorLocation(To, false, nullptr, ETeleportType::TeleportPhysics);
@@ -190,10 +192,11 @@ bool AIVCharacterBase::CanAct() const
 	return !(IsSpeedModifierActive() && SpeedModifier.Multiplier <= 0.f);
 }
 
-void AIVCharacterBase::ApplySpeedModifier(float Multiplier, float Seconds)
+void AIVCharacterBase::ApplySpeedModifier(float Multiplier, float Seconds, bool bDizzy)
 {
 	check(HasAuthority());
 	SpeedModifier.Multiplier = Multiplier;
+	SpeedModifier.bDizzy = bDizzy;
 	SpeedModifier.EndServerTime = GetServerTime() + Seconds;
 	OnRep_SpeedModifier();
 }

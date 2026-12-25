@@ -18,7 +18,7 @@ ART = ROOT + "/Art"
 EAL = unreal.EditorAssetLibrary
 TOOLS = unreal.AssetToolsHelpers.get_asset_tools()
 CUBE = unreal.load_asset("/Engine/BasicShapes/Cube")
-ANIMS = "/Game/Characters/Mannequins/Anims/Unarmed/"
+ANIMS = "/Game/IVI/Anims/A_"
 
 
 def must(value, what):
@@ -120,7 +120,7 @@ def make_blueprints(actions, context):
         def setup(cdo):
             mesh = cdo.get_editor_property("mesh")
             mesh.set_editor_property("skeletal_mesh_asset", asset(mesh_path))
-            mesh.set_editor_property("anim_class", must(unreal.load_class(None, ANIMS + "ABP_Unarmed.ABP_Unarmed_C"), "ABP_Unarmed"))
+            mesh.set_editor_property("anim_class", unreal.IVAnimInstance.static_class())
             mesh.set_editor_property("relative_location", unreal.Vector(0, 0, -89))
             mesh.set_editor_property("relative_rotation", unreal.Rotator(roll=0, pitch=0, yaw=-90))
             cdo.set_editor_property("input_mappings", [asset("/Game/Input/IMC_Default"), asset("/Game/Input/IMC_MouseLook"), context])
@@ -435,13 +435,13 @@ def library(bps):
 
 
 # ------------------------------------------------------------------ menu scenes
-def doll(level, name, x, y, yaw, scale=0.94, anim="MM_Idle", z=0, start=0.0):
+def doll(level, name, x, y, yaw, scale=0.94, z=0, start=0.0):
     actor = level.spawn(unreal.SkeletalMeshActor, x, y, z, yaw - 90, "Doll_" + name, "Cast")
     c = actor.skeletal_mesh_component
     c.set_skeletal_mesh_asset(asset(f"{ART}/Characters/SKM_{name}"))
     c.set_editor_property("animation_mode", unreal.AnimationMode.ANIMATION_SINGLE_NODE)
     data = c.get_editor_property("animation_data")
-    data.set_editor_property("anim_to_play", asset(ANIMS + anim))
+    data.set_editor_property("anim_to_play", asset(f"{ANIMS}{name}_Menu"))
     data.set_editor_property("saved_looping", True)
     data.set_editor_property("saved_playing", True)
     data.set_editor_property("saved_position", start)

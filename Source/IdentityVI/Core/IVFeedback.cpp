@@ -1,8 +1,6 @@
 #include "Core/IVFeedback.h"
 
-#include "Animation/AnimInstance.h"
-#include "Animation/AnimMontage.h"
-#include "Animation/AnimSequence.h"
+#include "Animation/IVAnimInstance.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Character.h"
 #include "Kismet/GameplayStatics.h"
@@ -13,7 +11,6 @@
 
 namespace
 {
-	const FName AnimSlot(TEXT("DefaultSlot"));
 
 	template <typename AssetType>
 	AssetType* LoadAsset(const FString& Package)
@@ -50,28 +47,19 @@ namespace IVFeedback
 		UGameplayStatics::PlaySoundAtLocation(&Source, Sound, Source.GetActorLocation(), FRotator::ZeroRotator, Volume, 1.f, 0.f, Attenuation);
 	}
 
-	void PlayAnim(const ACharacter& Character, const TCHAR* Path, float Rate, bool bHold)
+	void PlayAction(const ACharacter& Character, FName Name, bool bFullBody)
 	{
-		UAnimInstance* Anim = Character.GetMesh()->GetAnimInstance();
-		UAnimSequence* Sequence = LoadAsset<UAnimSequence>(FString(TEXT("/Game/Characters/Mannequins/Anims/")) + Path);
-		if (!Anim || !Sequence)
+		if (UIVAnimInstance* Anim = Cast<UIVAnimInstance>(Character.GetMesh()->GetAnimInstance()))
 		{
-			return;
-		}
-		// 动作只是表现，位移完全由规则决定
-		Anim->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
-		UAnimMontage* Montage = Anim->PlaySlotAnimationAsDynamicMontage(Sequence, AnimSlot, 0.15f, 0.25f, Rate);
-		if (Montage && bHold)
-		{
-			Montage->bEnableAutoBlendOut = false;
+			Anim->PlayAction(Name, bFullBody);
 		}
 	}
 
-	void StopAnim(const ACharacter& Character)
+	void StopAction(const ACharacter& Character)
 	{
-		if (UAnimInstance* Anim = Character.GetMesh()->GetAnimInstance())
+		if (UIVAnimInstance* Anim = Cast<UIVAnimInstance>(Character.GetMesh()->GetAnimInstance()))
 		{
-			Anim->StopSlotAnimation(0.25f, AnimSlot);
+			Anim->StopAction();
 		}
 	}
 

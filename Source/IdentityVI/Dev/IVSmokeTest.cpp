@@ -1,5 +1,7 @@
 #include "Dev/IVSmokeTest.h"
 
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
 #include "Characters/IVStudentCharacter.h"
 #include "Characters/IVTeacherCharacter.h"
 #include "Components/BoxComponent.h"
@@ -71,6 +73,7 @@ void UIVSmokeTest::Tick(float DeltaTime)
 		}
 		return;
 	}
+	TickCloseUp();
 	bMechanics = FParse::Param(FCommandLine::Get(), TEXT("IVMechanics"));
 	if (!bConfigApplied)
 	{
@@ -132,6 +135,13 @@ void UIVSmokeTest::TickAutopilot(AIVPlayerController& Player)
 	}
 
 	AIVTeacherCharacter* OwnTeacher = Cast<AIVTeacherCharacter>(Character);
+	if (OwnTeacher && OwnTeacher->GetCarriedStudent() && FParse::Param(FCommandLine::Get(), TEXT("IVCloseUp")))
+	{
+		if (CloseUpCarrySeconds < 1.8f)
+		{
+			return;	// TickCloseUp 正在让老师扛着学生跑
+		}
+	}
 	if (OwnTeacher && !OwnTeacher->GetCarriedStudent())
 	{
 		for (const AIVStudentCharacter* Student : TActorRange<AIVStudentCharacter>(GetWorld()))
@@ -753,6 +763,51 @@ void UIVSmokeTest::TickOrders(AIVPlayerController& Player)
 	{
 		Interaction->RequestStop();
 	}
+}
+
+void UIVSmokeTest::TickCloseUp()
+{
+	static const bool bWanted = FParse::Param(FCommandLine::Get(), TEXT("IVCloseUp"));
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (!bWanted || !IsValid(Teacher) || Students.IsEmpty() || !IsValid(Students[0]))
+	{
+		return;
+	}
+	if (Teacher->GetCarriedStudent() && CloseUpCarrySeconds < 1.8f)
+	{
+		CloseUpCarrySeconds += GetWorld()->GetDeltaSeconds();
+		Teacher->AddMovementInput(FRotator(0.0, CloseUpCarrySeconds * 200.0, 0.0).Vector());
+	}
+	if (Now < NextCloseUp)
+	{
+		return;
+	}
+	// 先移动镜头，下一次才拍，让画面跟上
+	const AActor* Target = (CloseUpIndex / 2) % 2 == 0 || Teacher->GetCarriedStudent() ? static_cast<const AActor*>(Teacher) : Students[0].Get();
+	if (CloseUpIndex % 2 == 1)
+	{
+		Shot(FString::Printf(TEXT("close_%03d"), CloseUpIndex / 2));
+	}
+	else
+	{
+		ACameraActor* Camera = nullptr;
+		for (ACameraActor* Existing : TActorRange<ACameraActor>(GetWorld()))
+		{
+			Camera = Existing->ActorHasTag(TEXT("CloseUp")) ? Existing : Camera;
+		}
+		if (!Camera)
+		{
+			Camera = GetWorld()->SpawnActor<ACameraActor>();
+			Camera->Tags.Add(TEXT("CloseUp"));
+			Camera->GetCameraComponent()->bConstrainAspectRatio = false;
+		}
+		const FVector Focus = Target->GetActorLocation();
+		const FVector Place = Focus + Target->GetActorForwardVector() * 190.0 + Target->GetActorRightVector() * 190.0 + FVector(0.0, 0.0, 60.0);
+		Camera->SetActorLocationAndRotation(Place, (Focus - FVector(0.0, 0.0, 15.0) - Place).Rotation());
+		GetWorld()->GetFirstPlayerController()->SetViewTarget(Camera);
+	}
+	++CloseUpIndex;
+	NextCloseUp = Now + 0.12;
 }
 
 void UIVSmokeTest::Shot(const FString& Name) const

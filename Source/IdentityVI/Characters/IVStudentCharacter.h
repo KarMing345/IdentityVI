@@ -29,6 +29,9 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void PossessedBy(AController* NewController) override;
 	virtual bool CanAct() const override;
+	virtual void PlayAbilityVisuals(uint8 Slot) const override;
+	/** 有职业版本的动作名，例如 Run → Athlete_Run。 */
+	FName GetMoveName(const TCHAR* Move) const;
 
 	UFUNCTION(BlueprintPure, Category = "IV") UIVStudentStatusComponent* GetStatus() const { return Status; }
 	UIVNoiseComponent* GetNoise() const { return Noise; }

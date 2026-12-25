@@ -27,6 +27,8 @@ public:
 	void SetAbilities(const TArray<TSubclassOf<UIVAbility>>& InAbilities);
 
 private:
+	/** 只播动作；丢了也不影响技能效果。 */
+	UFUNCTION(NetMulticast, Unreliable) void MulticastActivated(uint8 Slot);
 	double GetServerTime() const;
 
 	UPROPERTY(EditDefaultsOnly, Replicated, Category = "IV") TArray<TSubclassOf<UIVAbility>> Abilities;

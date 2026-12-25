@@ -23,6 +23,8 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "IV") AIVStudentCharacter* GetCarriedStudent() const { return CarriedStudent; }
 
+	virtual void PlayAbilityVisuals(uint8 Slot) const override;
+
 	/** 由输入调用：本地先播动作，再请求服务器判定。 */
 	void RequestAttack();
 

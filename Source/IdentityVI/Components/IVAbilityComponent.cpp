@@ -47,7 +47,13 @@ void UIVAbilityComponent::ServerActivate_Implementation(uint8 Slot)
 		CooldownEndTimes.SetNumZeroed(Abilities.Num());
 	}
 	CooldownEndTimes[Slot] = GetServerTime() + Ability->CooldownSeconds;
+	MulticastActivated(Slot);
 	Ability->Activate(*Character);
+}
+
+void UIVAbilityComponent::MulticastActivated_Implementation(uint8 Slot)
+{
+	CastChecked<AIVCharacterBase>(GetOwner())->PlayAbilityVisuals(Slot);
 }
 
 float UIVAbilityComponent::GetCooldownRemaining(int32 Slot) const

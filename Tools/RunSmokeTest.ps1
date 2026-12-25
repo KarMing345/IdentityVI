@@ -5,8 +5,9 @@
 # -Mechanics     : calibration, abilities, noise, vault limit, self-recovery, spectating, vents. Needs 4 players.
 # -Packaged      : test the packaged game in D:\UE\IdentityVI_Build instead of the editor build (much less memory).
 # -Render        : show the host window and save a screenshot after every step (packaged or editor).
+# -CloseUp       : with -Render, film the teacher and the first student from the side to check their movements.
 # -Port          : use different ports to run several tests at once.
-param([switch]$ClientTeacher, [switch]$TeacherWins, [switch]$Mechanics, [switch]$Packaged, [switch]$Render,
+param([switch]$ClientTeacher, [switch]$TeacherWins, [switch]$Mechanics, [switch]$Packaged, [switch]$Render, [switch]$CloseUp,
 	[ValidateRange(3, 4)][int]$Players = 3, [int]$Port = 7777, [int]$TimeoutSeconds = 150)
 
 if ($Mechanics) { $Players = 4 }
@@ -22,6 +23,7 @@ Get-ChildItem $logs -File | Where-Object { $_.Extension -in '.log', '.txt', '.pn
 $common = "-game -multihome=127.0.0.1 -nosound -unattended -nosplash -IVSmoke -IVStudents=$($Players - 1) `"-IVOrders=$logs\orders.txt`""
 if ($ClientTeacher) { $common += ' -IVClientTeacher' }
 if ($TeacherWins) { $common += ' -IVTeacherWins' }
+if ($CloseUp) { $common += " -IVCloseUp" }
 if ($Mechanics) { $common += ' -IVMechanics' }
 function Start-Instance($name, $url, $extra) {
 	$exe, $first = if ($Packaged) { $packagedExe, '' } else { $editor, "`"$project`"" }

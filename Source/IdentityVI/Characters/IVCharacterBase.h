@@ -20,6 +20,8 @@ struct FIVSpeedModifier
 
 	UPROPERTY() float Multiplier = 1.f;
 	UPROPERTY() double EndServerTime = 0.0;
+	/** 只影响动作：被砸晕，而不是攻击硬直或开局等待。 */
+	UPROPERTY() bool bDizzy = false;
 };
 
 UCLASS(Abstract)
@@ -38,9 +40,13 @@ public:
 
 	/** 现在能否交互、攻击、放技能。倍率为 0（硬直 / 眩晕）时不能。 */
 	virtual bool CanAct() const;
+	/** 被书车砸晕；所有客户端都知道。 */
+	bool IsDizzy() const { return IsSpeedModifierActive() && SpeedModifier.bDizzy; }
+	/** 技能放出时的动作，在每个客户端播放。 */
+	virtual void PlayAbilityVisuals(uint8 Slot) const {}
 
 	/** 仅服务器。倍率 0 = 定身。 */
-	void ApplySpeedModifier(float Multiplier, float Seconds);
+	void ApplySpeedModifier(float Multiplier, float Seconds, bool bDizzy = false);
 	/** 仅服务器：把角色移到障碍物另一侧，并在各客户端播放翻越动作。 */
 	void VaultTo(const FVector& Destination);
 

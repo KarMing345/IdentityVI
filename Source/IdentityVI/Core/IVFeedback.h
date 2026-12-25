@@ -17,9 +17,9 @@ namespace IVFeedback
 	void Play2D(const UObject* WorldContext, const TCHAR* Name, float Volume = 1.f);
 	void PlayAt(const AActor& Source, const TCHAR* Name, float Radius = 2000.f, float Volume = 1.f);
 
-	/** Path 相对于 /Game/Characters/Mannequins/Anims/。bHold = 停在最后一帧。 */
-	void PlayAnim(const ACharacter& Character, const TCHAR* Path, float Rate = 1.f, bool bHold = false);
-	void StopAnim(const ACharacter& Character);
+	/** 播放一次 /Game/IVI/Anims/A_<Name>；基础动作由 UIVAnimInstance 自己选。 */
+	void PlayAction(const ACharacter& Character, FName Name, bool bFullBody = false);
+	void StopAction(const ACharacter& Character);
 
 	/** Name 对应 /Game/IVI/Art/MI_<Name>。 */
 	UMaterialInterface* LoadMaterial(FName Name);
