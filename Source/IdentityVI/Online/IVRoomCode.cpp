@@ -4,7 +4,7 @@
 
 namespace
 {
-	const FString Alphabet(TEXT("0123456789ABCDEFGHJKMNPQRSTVWXYZ"));
+	const FString NearbyAlphabet(TEXT("0123456789ABCDEFGHJKMNPQRSTVWXYZ"));
 
 	struct FRange
 	{
@@ -24,7 +24,7 @@ namespace
 
 	constexpr int32 ShortLength = 6;
 	constexpr int32 LongLength = 8;
-	constexpr uint64 Factor = 0x2545F4914F6CDD1Dull;
+	constexpr uint64 ScrambleFactor = 0x2545F4914F6CDD1Dull;
 
 	/** 奇数在 2^n 下的倒数。 */
 	constexpr uint64 Inverse(uint64 Odd)
@@ -41,7 +41,7 @@ namespace
 	uint64 Scramble(uint64 Value, int32 Bits, bool bUndo)
 	{
 		const uint64 Mask = (1ull << Bits) - 1;
-		const uint64 Multiplier = bUndo ? Inverse(Factor) : Factor;
+		const uint64 Multiplier = bUndo ? Inverse(ScrambleFactor) : ScrambleFactor;
 		for (int32 Round = 0; Round < 3; ++Round)
 		{
 			if (bUndo)
@@ -107,7 +107,7 @@ namespace IVRoomCode
 		FString Code;
 		for (int32 Index = 0; Index < Length; ++Index)
 		{
-			Code.InsertAt(0, Alphabet[static_cast<int32>(Value & 31)]);
+			Code.InsertAt(0, NearbyAlphabet[static_cast<int32>(Value & 31)]);
 			Value >>= 5;
 		}
 		return Code;
@@ -125,7 +125,7 @@ namespace IVRoomCode
 			}
 			Char = Char == TEXT('O') ? TEXT('0') : Char == TEXT('I') || Char == TEXT('L') ? TEXT('1') : Char;
 			int32 Digit = INDEX_NONE;
-			if (++Length > LongLength || !Alphabet.FindChar(Char, Digit))
+			if (++Length > LongLength || !NearbyAlphabet.FindChar(Char, Digit))
 			{
 				return FString();
 			}

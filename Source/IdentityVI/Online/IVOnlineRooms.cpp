@@ -15,7 +15,7 @@
 namespace
 {
 	const FString PlatformName(TEXT("IdentityVI"));
-	const FString Alphabet(TEXT("0123456789ABCDEFGHJKMNPQRSTVWXYZ"));
+	const FString OnlineAlphabet(TEXT("0123456789ABCDEFGHJKMNPQRSTVWXYZ"));
 	constexpr const char* Bucket = "IdentityVI_v1";
 	constexpr uint32 RoomSize = 4;
 	/** 网络不通时 SDK 可能很久才放弃，玩家不该一直等。 */
@@ -120,7 +120,7 @@ public:
 		FString Code;
 		for (int32 Index = 0; Index < FIVOnlineRooms::CodeLength; ++Index)
 		{
-			Code.AppendChar(Alphabet[FMath::RandHelper(Alphabet.Len())]);
+			Code.AppendChar(OnlineAlphabet[FMath::RandHelper(OnlineAlphabet.Len())]);
 		}
 		const FTCHARToUTF8 LobbyId(*LobbyIdFor(Code));
 		EOS_Lobby_CreateLobbyOptions Options = {};
@@ -422,7 +422,7 @@ FString FIVOnlineRooms::NormalizeCode(const FString& Text)
 		}
 		Char = Char == TEXT('O') ? TEXT('0') : Char == TEXT('I') || Char == TEXT('L') ? TEXT('1') : Char;
 		int32 Digit = INDEX_NONE;
-		if (!Alphabet.FindChar(Char, Digit))
+		if (!OnlineAlphabet.FindChar(Char, Digit))
 		{
 			return FString();
 		}
