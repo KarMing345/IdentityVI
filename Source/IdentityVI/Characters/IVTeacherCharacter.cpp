@@ -173,6 +173,9 @@ void AIVTeacherCharacter::PickUp(AIVStudentCharacter& Student)
 	CarriedStudent = &Student;
 	Student.GetStatus()->OnStateChanged.AddUniqueDynamic(this, &AIVTeacherCharacter::HandleCarriedStateChanged);
 	Student.AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, CarrySocket);
+	// Q 版的头很大：扛在右肩外侧，不然会穿过老师的头
+	const FVector Shoulder = GetActorRightVector() * 34.0 + FVector(0.0, 0.0, 6.0);
+	Student.SetActorRelativeLocation(GetMesh()->GetSocketTransform(CarrySocket).InverseTransformVector(Shoulder));
 	OnRep_CarriedStudent();
 }
 

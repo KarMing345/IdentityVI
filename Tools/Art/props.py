@@ -285,6 +285,13 @@ def light_panel():
     save("SM_LightPanel", [box(0, 0, -2.5, 122, 62, 5, "Gloss", OFFWHITE, 1), lamp], ao=0.3)
 
 
+def desk_lamp():
+    """Reading lamp; its light is placed by build_maps.py."""
+    coral = (0.86, 0.20, 0.13)
+    save("SM_DeskLamp", [lathe([(8.5, 0), (8.5, 1.4), (6.5, 2.4), (1.4, 3.0)], "Gloss", coral, 28), tube([(0, 0, 2), (0, 0, 20), (0, 1.5, 32), (0, 9, 38.5), (0, 14, 37)], 1.0, "Gloss", STEEL, 10, 5),
+                         lathe([(13.0, 0), (12.2, 5), (9.0, 10), (4.0, 13), (2.0, 14.5)], "Gloss", coral, 32).move(0, 15, 25), lathe([(11.6, -0.5), (11.6, 0.4)], "LampWarm", WHITE, 32).move(0, 15, 25)], ao=0.3)
+
+
 def wall_art():
     """Posters, notice board and wall clock; wall at x = 0, facing +X, centred on z = 0."""
     for i in range(3):
@@ -544,7 +551,7 @@ def main():
             shelf(*key, seed=key[0] + key[1])
     if job == "shelves":
         return
-    for build in (reading_desk, terminal, detention_chair, book_cart, counter, vent, exit_door, light_panel, wall_art, globe, plant, floor_clutter, ladder, rugs, window, curtain):
+    for build in (reading_desk, terminal, detention_chair, book_cart, counter, vent, exit_door, light_panel, desk_lamp, wall_art, globe, plant, floor_clutter, ladder, rugs, window, curtain):
         build()
 
 

@@ -110,8 +110,8 @@ def hold(component, mesh, grip):
     component.set_editor_property("relative_rotation", grip.rotation.rotator())
 
 
-RULER_GRIP = ("hand_r", (-50.5, 21.5, 98), (0.0, 1.0, 0.12), (1, 0, 0))
-BOOK_GRIP = ("hand_l", (50.5, 24, 92), (0.1, 1, 0.0), (1, 0, 0.35))
+RULER_GRIP = ("hand_r", (-49.1, 18.6, 101.2), (0.0, 1.0, 0.12), (1, 0, 0))
+BOOK_GRIP = ("hand_l", (49.1, 19.8, 98.3), (0.1, 1, 0.0), (1, 0, 0.35))
 
 
 def make_blueprints(actions, context):
@@ -130,13 +130,13 @@ def make_blueprints(actions, context):
             cdo.set_editor_property("ability1_action", actions["Ability1"])
             cdo.set_editor_property("ability2_action", actions["Ability2"])
             if teacher:
-                mesh.set_editor_property("relative_scale3d", unreal.Vector(1.08, 1.08, 1.08))
+                mesh.set_editor_property("relative_scale3d", unreal.Vector(1.18, 1.18, 1.18))
                 cdo.set_editor_property("attack_action", actions["Attack"])
                 cdo.set_editor_property("carry_socket", "spine_05")
                 hold(cdo.get_editor_property("ruler"), sm("SM_Ruler"), hand_grip(*RULER_GRIP))
                 hold(cdo.get_editor_property("record_book"), sm("SM_RecordBook"), hand_grip(*BOOK_GRIP))
             else:
-                mesh.set_editor_property("relative_scale3d", unreal.Vector(0.94, 0.94, 0.94))
+                mesh.set_editor_property("relative_scale3d", unreal.Vector(1.02, 1.02, 1.02))
                 cdo.set_editor_property("crouch_action", actions["Crouch"])
         return setup
 
@@ -227,30 +227,36 @@ class Level:
             c.set_editor_property(k, v)
         return actor
 
-    def day(self, bias=0.3, sun=7.0, ambient=1.15, yaw=52, pitch=-38):
-        """Bright morning: warm sun through the windows, soft fill everywhere."""
-        actor = self.spawn(unreal.DirectionalLight, 0, 0, 1500, yaw, "Sun", "Lighting", pitch)
+    def night(self, bias=0.8, moon=1.8, ambient=0.27, yaw=52, pitch=-38):
+        """The library after closing time: blue moonlight, warm lamps, dark but always readable."""
+        actor = self.spawn(unreal.DirectionalLight, 0, 0, 1500, yaw, "Moon", "Lighting", pitch)
         c = actor.light_component
         c.set_mobility(unreal.ComponentMobility.MOVABLE)
-        for k, v in (("intensity", sun), ("light_color", unreal.Color(r=255, g=232, b=196, a=255)), ("dynamic_shadow_distance_movable_light", 4500.0), ("light_source_angle", 1.2)):
+        for k, v in (("intensity", moon), ("light_color", unreal.Color(r=138, g=176, b=255, a=255)), ("dynamic_shadow_distance_movable_light", 4500.0), ("light_source_angle", 1.2)):
             c.set_editor_property(k, v)
         sky = self.spawn(unreal.SkyLight, 0, 0, 1000, 0, "Ambient", "Lighting")
         c = sky.light_component
         c.set_mobility(unreal.ComponentMobility.MOVABLE)
         for k, v in (("source_type", unreal.SkyLightSourceType.SLS_SPECIFIED_CUBEMAP), ("cubemap", asset("/Engine/EngineResources/GrayLightTextureCube")), ("intensity", ambient),
-                     ("light_color", unreal.Color(r=244, g=248, b=255, a=255)), ("lower_hemisphere_is_black", False)):
+                     ("light_color", unreal.Color(r=170, g=196, b=255, a=255)), ("lower_hemisphere_is_black", False)):
             c.set_editor_property(k, v)
         volume = self.spawn(unreal.PostProcessVolume, 0, 0, 0, 0, "Grade", "Lighting")
         volume.set_editor_property("unbound", True)
         settings = volume.get_editor_property("settings")
         V4 = unreal.Vector4
         for k, v in (("auto_exposure_method", unreal.AutoExposureMethod.AEM_MANUAL), ("auto_exposure_bias", bias), ("auto_exposure_apply_physical_camera_exposure", False),
-                     ("bloom_intensity", 0.35), ("bloom_threshold", 1.2), ("vignette_intensity", 0.12), ("film_grain_intensity", 0.0), ("scene_fringe_intensity", 0.0),
+                     ("bloom_intensity", 0.6), ("bloom_threshold", 1.0), ("vignette_intensity", 0.25), ("film_grain_intensity", 0.0), ("scene_fringe_intensity", 0.0),
                      ("ambient_occlusion_intensity", 0.6), ("ambient_occlusion_radius", 70.0), ("ambient_occlusion_power", 1.4), ("motion_blur_amount", 0.0),
-                     ("color_saturation", V4(1.0, 1.0, 1.0, 1.12)), ("color_contrast", V4(1.0, 1.0, 1.0, 1.0)), ("color_gain_highlights", V4(1.03, 1.0, 0.96, 1.0))):
+                     ("color_saturation", V4(1.0, 1.0, 1.0, 1.10)), ("color_contrast", V4(1.0, 1.0, 1.0, 1.0)), ("color_gain_highlights", V4(1.04, 1.0, 0.95, 1.0))):
             settings.set_editor_property("override_" + k, True)
             settings.set_editor_property(k, v)
         volume.set_editor_property("settings", settings)
+
+    def desk_lamp(self, x, y, z, yaw=0.0, candela=5.0):
+        """Coral reading lamp with a warm pool of light."""
+        self.model(sm("SM_DeskLamp"), x, y, z, yaw, folder="Furniture", shadow=False)
+        a = math.radians(yaw + 90)
+        self.light(x + 15 * math.cos(a), y + 15 * math.sin(a), z + 50, candela, 520, LAMP, False, 0.0, 12)
     def finish(self, mode):
         world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
         world.get_world_settings().set_editor_property("default_game_mode", mode)
@@ -259,16 +265,20 @@ class Level:
         unreal.log("MAPS saved " + self.path)
 
 
-LAMP = (1.0, 0.95, 0.86)
+LAMP = (1.0, 0.72, 0.42)
 
 
-def ceiling_lights(level, x, y, sx, sy, candela=9, radius=1300):
-    """Rows of flat lamps; one shadowless light per room does the work."""
+def ceiling_lights(level, x, y, sx, sy, candela=4.6, radius=1350, lit=4):
+    """Rows of flat lamps, switched off at night except every lit-th one; one weak shadowless light keeps the room readable."""
     nx, ny = max(1, round(sx / 480)), max(1, round(sy / 480))
     for i in range(nx):
         for j in range(ny):
-            level.model(sm("SM_LightPanel"), x - sx / 2 + (i + 0.5) * sx / nx, y - sy / 2 + (j + 0.5) * sy / ny, L.VISUAL_HEIGHT - 1, shadow=False)
-    level.light(x, y, L.VISUAL_HEIGHT - 70, candela, radius, LAMP, False, 0.0, 60)
+            panel = level.model(sm("SM_LightPanel"), x - sx / 2 + (i + 0.5) * sx / nx, y - sy / 2 + (j + 0.5) * sy / ny, L.VISUAL_HEIGHT - 1, shadow=False).static_mesh_component
+            if not (lit and (i + j) % lit == 0):
+                for slot, used in enumerate(panel.get_materials()):
+                    if used.get_name() == "MI_LampWhite":
+                        panel.set_material(slot, asset(ART + "/MI_LampOff"))
+    level.light(x, y, L.VISUAL_HEIGHT - 90, candela, radius, (1.0, 0.78, 0.52), False, 0.0, 60)
 
 # ------------------------------------------------------------------ the library
 def library(bps):
@@ -324,6 +334,8 @@ def library(bps):
     for i, (x, y, sx, sy, h) in enumerate(L.SHELVES):
         level.blocker(x, y, h / 2, sx, sy, h, f"Shelf_{i:02}")
         level.model(sm(f"SM_Shelf_{max(sx, sy)}_{h}"), x, y, 0, 90 if sx > sy else 0, folder="Shelves")
+        if h < 200:
+            level.desk_lamp(x, y, h, 0 if sx > sy else 90, 4.0)
         if h > 200 and i % 2 == 0:
             side = 1 if i % 4 else -1
             along = rng.uniform(-0.3, 0.3) * max(sx, sy)
@@ -333,6 +345,8 @@ def library(bps):
         level.blocker(x, y, 37.5, L.DESK[0], L.DESK[1], 75, f"Desk_{i:02}")
         level.model(sm("SM_ReadingDesk"), x, y, 0, 0 if i % 2 else 180, folder="Furniture")
         level.model(sm(f"SM_Rug{i % 2}"), x, y, 0, 0, shadow=False)
+        flip = 1 if i % 2 else -1
+        level.desk_lamp(x - 4 * flip, y - 32 * flip, 75.5, 0 if i % 2 else 180)
 
     # tall props in quiet spots along the walls, never closer than 1.5 m to anything players use
     taken = L.blocked_areas()[len(L.wall_segments()):] + [(x, y, 90, 130) for x, y in desks]
@@ -366,7 +380,7 @@ def library(bps):
     for x, y, sx, sy in L.ZONES[:6]:
         ceiling_lights(level, x, y, sx, sy)
     for x in (1000, 3000, 5000):
-        ceiling_lights(level, x, 450, 1960, 860, 6, 1250)
+        ceiling_lights(level, x, 450, 1960, 860, 4.0, 1250, 3)
 
     # gameplay
     for i, (x, y) in enumerate(L.TERMINALS):
@@ -390,7 +404,7 @@ def library(bps):
     for tag, x, y in L.STARTS:
         start = level.spawn(unreal.PlayerStart, x, y, 100, 0, None, "Starts")
         start.set_editor_property("player_start_tag", tag)
-    level.day()
+    level.night()
     level.finish(bps["mode"])
 
 
@@ -453,15 +467,16 @@ def main_menu():
     level.model(sm("SM_Shelf_500_250"), 90, w + 640, 0, 0)
     level.model(sm("SM_Rug0"), 420, w + 60, 0, 90, shadow=False)
     level.model(sm("SM_ReadingDesk"), 170, w - 60, 0, 90)
+    level.desk_lamp(138, w - 64, 75.5, 270)
     level.model(sm("SM_Plant"), 60, w - 225)
     level.model(sm("SM_Globe"), 90, w + 330, 0, 40)
     level.model(sm("SM_Poster2"), 10, w - 215, 235)
-    for name, x, y, yaw, scale, start in (("Teacher", 300, w - 20, 6, 1.08, 0.0), ("Monitor", 380, w - 95, 14, 0.94, 1.6), ("Scholar", 340, w - 195, 20, 0.94, 0.8)):
+    for name, x, y, yaw, scale, start in (("Teacher", 300, w + 25, 6, 1.18, 0.0), ("Monitor", 400, w - 70, 14, 1.02, 1.6), ("Scholar", 370, w - 180, 20, 1.02, 0.8)):
         doll(level, name, x, y, yaw, scale, start=start)
-    level.light(620, w + 150, 330, 7, 1100, LAMP, False, 0.0, 60)
+    level.light(620, w + 150, 330, 5, 1100, (1.0, 0.84, 0.64), False, 0.0, 60)
     # the camera is offset so the cast stands to the right of the menu panels
     camera(level, 830, w + 130, 150, (330, w + 40, 138), 62)
-    level.day(yaw=40, pitch=-32)
+    level.night(yaw=40, pitch=-32)
     level.finish(cls("IVMainMenuGameMode"))
 
 
@@ -478,12 +493,12 @@ def lobby():
     level.model(sm("SM_NoticeBoard"), 10, w - 215, 205)
     level.model(sm("SM_Poster0"), 10, w + 215, 205)
     # seen from the camera the cards run left to right: teacher, scholar, athlete, monitor
-    for i, (name, scale) in enumerate((("Teacher", 1.08), ("Scholar", 0.94), ("Athlete", 0.94), ("Monitor", 0.94))):
+    for i, (name, scale) in enumerate((("Teacher", 1.18), ("Scholar", 1.02), ("Athlete", 1.02), ("Monitor", 1.02))):
         side = 1 if CAMERA_LEFT_IS_PLUS_Y else -1
         doll(level, name, 350, w + side * (1.5 - i) * 110, 0, scale, start=i * 0.7)
-    level.light(700, w, 330, 8, 1100, LAMP, False, 0.0, 60)
-    camera(level, 990, w, 125, (350, w, 74), 56)
-    level.day(yaw=40, pitch=-32)
+    level.light(700, w, 330, 6, 1100, (1.0, 0.84, 0.64), False, 0.0, 60)
+    camera(level, 960, w, 118, (350, w, 8), 56)
+    level.night(yaw=40, pitch=-32)
     level.finish(cls("IVLobbyGameMode"))
 
 # looking towards -X, Unreal's left-handed axes put +Y on the left

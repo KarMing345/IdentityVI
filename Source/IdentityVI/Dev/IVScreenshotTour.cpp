@@ -3,6 +3,7 @@
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Engine/World.h"
+#include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/PlatformMisc.h"
 #include "Misc/CommandLine.h"
@@ -58,6 +59,10 @@ void UIVScreenshotTour::Tick(float DeltaTime)
 		Camera->SetActorLocationAndRotation(FVector(FCString::Atod(*Parts[1]), FCString::Atod(*Parts[2]), FCString::Atod(*Parts[3])),
 			FRotator(FCString::Atod(*Parts[4]), FCString::Atod(*Parts[5]), 0.0));
 		Player->SetViewTarget(Camera);
+		if (APawn* Pawn = Player->GetPawn())
+		{
+			Pawn->SetActorHiddenInGame(true);	// 不让默认的球形玩家入镜
+		}
 	}
 
 	Elapsed += DeltaTime;

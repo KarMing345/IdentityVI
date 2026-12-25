@@ -26,14 +26,14 @@ function Curve($c, $width, $list) {
 }
 
 # ---------------------------------------------------------------- faces
-# Units are the head units of characters.py: x -17..17, z -19..19 around the centre of the head.
+# Units are the head units of characters.py: x -19..19, z -19..19 around the centre of the head.
 function Eye($side, $look) {
 	$w, $h = $look.w, $look.h
 	$state = $g.Save()
-	$g.TranslateTransform($side * 6.3, -3.0)
+	$g.TranslateTransform($side * 7.2, -4.6)
 	$g.ScaleTransform($side, 1)		# +x is now the outer corner
 	$white = New-Object Drawing.Drawing2D.GraphicsPath
-	$white.AddClosedCurve((Points @((-$w), (-0.15 * $h), (-0.6 * $w), (0.6 * $h), (0.1 * $w), (0.86 * $h), (0.75 * $w), (0.55 * $h), $w, 0, (0.65 * $w), (-0.66 * $h), 0, (-0.84 * $h), (-0.62 * $w), (-0.68 * $h))), 0.5)
+	$white.AddClosedCurve((Points @((-$w), (0.02 * $h), (-0.62 * $w), (0.66 * $h), (0.1 * $w), (0.86 * $h), (0.75 * $w), (0.55 * $h), $w, 0, (0.65 * $w), (-0.66 * $h), 0, (-0.84 * $h), (-0.62 * $w), (-0.68 * $h))), 0.5)
 	$g.FillPath((Brush @(255, 253, 250)), $white)
 	$g.SetClip($white)
 	$ir, $iz = ($w * 0.66), ($h * 0.86)
@@ -48,7 +48,7 @@ function Eye($side, $look) {
 	$g.FillRectangle((Brush @(120, 110, 140) 60), [single](-$w), [single](0.52 * $h), [single](2 * $w), [single]$h)	# shadow of the lid
 	$g.ResetClip()
 	# upper lashes, fold and lower line
-	$lash = Points @((-1.06 * $w), (-0.18 * $h), (-0.62 * $w), (0.66 * $h), (0.1 * $w), (0.98 * $h), (0.82 * $w), (0.66 * $h), (1.22 * $w), ($look.wing * $h), (0.92 * $w), (0.20 * $h), (0.7 * $w), (0.46 * $h), (0.1 * $w), (0.70 * $h), (-0.55 * $w), (0.46 * $h))
+	$lash = Points @((-1.04 * $w), ($look.inner * $h), (-0.64 * $w), (0.72 * $h), (0.1 * $w), (1.0 * $h), (0.82 * $w), (0.66 * $h), (1.22 * $w), ($look.wing * $h), (0.92 * $w), (0.20 * $h), (0.7 * $w), (0.46 * $h), (0.1 * $w), (0.78 * $h), (-0.58 * $w), (0.56 * $h))
 	$g.FillClosedCurve((Brush $look.line), $lash, 'Winding', 0.45)
 	if ($look.lashes) {
 		foreach ($k in 0, 1) { Curve $look.line 0.34 @((($w * (0.95 - 0.18 * $k))), ((0.36 + 0.2 * $k) * $h), ($w * (1.36 - 0.12 * $k)), ((0.66 + 0.22 * $k) * $h)) }
@@ -58,20 +58,20 @@ function Eye($side, $look) {
 	$g.FillPolygon((Brush $look.brow), (Points $look.browShape))
 	$g.Restore($state)
 	# highlights sit on the same side of both eyes
-	$cx = $side * 6.3
-	$g.FillEllipse([Drawing.Brushes]::White, [single]($cx - 0.62 * $ir), [single](-3.0 + 0.22 * $iz), [single](0.62 * $ir), [single](0.5 * $iz))
-	$g.FillEllipse([Drawing.Brushes]::White, [single]($cx + 0.22 * $ir), [single](-3.0 - 0.62 * $iz), [single](0.3 * $ir), [single](0.24 * $iz))
+	$cx = $side * 7.2
+	$g.FillEllipse([Drawing.Brushes]::White, [single]($cx - 0.62 * $ir), [single](-4.6 + 0.22 * $iz), [single](0.62 * $ir), [single](0.5 * $iz))
+	$g.FillEllipse([Drawing.Brushes]::White, [single]($cx + 0.22 * $ir), [single](-4.6 - 0.62 * $iz), [single](0.3 * $ir), [single](0.24 * $iz))
 }
 function Face($name, $look) {
 	New-Canvas 1024 1024
 	$g.Clear((Color $look.skin))
 	$g.TranslateTransform(512, 512)
-	$g.ScaleTransform(1024 / 34, -1024 / 38)
-	Blob $look.shade 120 0 13 19 9		# shadow under the fringe
+	$g.ScaleTransform(1024 / 38, -1024 / 38)
+	$g.TranslateTransform(0, 2.0)		# the chin is short, so everything sits a little higher
 	Blob $look.shade 90 0 -20 12 5
-	foreach ($s in -1, 1) { Blob $look.blush $look.blushAlpha ($s * 8.6) -8.2 3.6 2.1 }
+	foreach ($s in -1, 1) { Blob $look.blush $look.blushAlpha ($s * 10.6) -9.8 3.4 1.9 }
 	foreach ($s in -1, 1) { Eye $s $look }
-	Curve $look.fold 0.26 @(0.35, -8.0, -0.35, -8.7, 0.25, -8.9)		# nose
+	Curve $look.fold 0.34 @(-0.35, -8.9, 0, -9.1, 0.35, -8.9)		# nose
 	if ($look.smile) {
 		$m = New-Object Drawing.Drawing2D.GraphicsPath
 		$m.AddClosedCurve((Points @(-2.1, -11.0, 0, -11.35, 2.1, -11.0, 1.1, -12.7, -1.1, -12.7)), 0.4)
@@ -83,15 +83,15 @@ function Face($name, $look) {
 	Save-Canvas "face$name"
 }
 $line = @(58, 38, 40)
-Face 'Scholar' @{ skin = @(252, 226, 206); shade = @(232, 184, 164); blush = @(247, 150, 140); blushAlpha = 110; w = 3.5; h = 4.0; wing = 0.34; iris = @(92, 62, 48); light = @(196, 142, 92); dark = @(52, 32, 30); line = $line; fold = @(196, 132, 116)
-	brow = @(74, 50, 44); browShape = @(-3.2, 6.6, 0.4, 7.7, 4.2, 6.7, 4.4, 6.3, 0.5, 6.9, -3.2, 5.9); mouth = @(-1.7, -11.5, 0, -11.9, 1.7, -11.4) }
-Face 'Athlete' @{ skin = @(240, 199, 166); shade = @(214, 156, 124); blush = @(236, 128, 104); blushAlpha = 100; w = 3.5; h = 3.7; wing = 0.42; iris = @(120, 74, 30); light = @(232, 170, 80); dark = @(60, 34, 24); line = $line; fold = @(178, 112, 88)
-	brow = @(66, 42, 34); browShape = @(-3.3, 5.6, 0.6, 7.2, 4.3, 7.0, 4.6, 6.4, 0.7, 6.1, -3.3, 4.7); smile = $true }
-Face 'Monitor' @{ skin = @(254, 231, 217); shade = @(238, 190, 178); blush = @(250, 146, 150); blushAlpha = 135; w = 3.7; h = 4.5; wing = 0.30; iris = @(52, 92, 122); light = @(138, 206, 220); dark = @(34, 44, 72); line = @(56, 36, 48); fold = @(206, 138, 134); lashes = $true
-	brow = @(82, 58, 58); browShape = @(-2.8, 7.2, 0.5, 8.0, 3.9, 7.1, 4.0, 6.85, 0.5, 7.5, -2.8, 6.8); mouth = @(-1.5, -11.3, 0, -11.8, 1.5, -11.3) }
-Face 'Teacher' @{ skin = @(236, 198, 168); shade = @(204, 154, 126); blush = @(214, 130, 110); blushAlpha = 40; w = 3.3; h = 2.5; wing = 0.45; iris = @(70, 54, 46); light = @(130, 100, 78); dark = @(34, 26, 28); line = @(44, 32, 34); fold = @(172, 116, 94)
-	brow = @(44, 38, 42); browShape = @(-3.6, 2.7, 0.8, 5.6, 4.6, 5.9, 5.0, 5.0, 0.9, 4.1, -3.7, 1.2); mouth = @(-2.5, -12.2, 0, -11.5, 2.5, -12.2)
-	lines = @(@(-3.6, -8.6, -4.8, -10.6, -4.6, -12.2), @(3.6, -8.6, 4.8, -10.6, 4.6, -12.2), @(-0.7, 1.2, -0.5, 2.8), @(0.7, 1.2, 0.5, 2.8), @(-2.0, -14.0, 0, -13.7, 2.0, -14.0)) }
+Face 'Scholar' @{ inner = 0.24; skin = @(255, 229, 210); shade = @(232, 184, 164); blush = @(247, 150, 140); blushAlpha = 150; w = 4.3; h = 5.5; wing = 0.34; iris = @(92, 62, 48); light = @(196, 142, 92); dark = @(52, 32, 30); line = $line; fold = @(196, 132, 116)
+	brow = @(74, 50, 44); browShape = @(-3.0, 7.3, 0.4, 7.9, 4.0, 6.6, 4.1, 6.0, 0.5, 7.0, -3.0, 6.5); mouth = @(-1.7, -11.5, 0, -11.9, 1.7, -11.4) }
+Face 'Athlete' @{ inner = 0.16; skin = @(246, 205, 172); shade = @(214, 156, 124); blush = @(236, 128, 104); blushAlpha = 130; w = 4.3; h = 5.2; wing = 0.42; iris = @(120, 74, 30); light = @(232, 170, 80); dark = @(60, 34, 24); line = $line; fold = @(178, 112, 88)
+	brow = @(66, 42, 34); browShape = @(-3.2, 6.1, 0.6, 7.3, 4.2, 6.6, 4.4, 5.8, 0.7, 6.2, -3.2, 5.1); smile = $true }
+Face 'Monitor' @{ inner = 0.26; skin = @(255, 234, 221); shade = @(238, 190, 178); blush = @(250, 146, 150); blushAlpha = 170; w = 4.5; h = 6.0; wing = 0.30; iris = @(52, 92, 122); light = @(138, 206, 220); dark = @(34, 44, 72); line = @(56, 36, 48); fold = @(206, 138, 134); lashes = $true
+	brow = @(82, 58, 58); browShape = @(-2.8, 7.8, 0.5, 8.0, 3.9, 6.7, 4.0, 6.4, 0.5, 7.5, -2.8, 7.4); mouth = @(-1.5, -11.3, 0, -11.8, 1.5, -11.3) }
+Face 'Teacher' @{ inner = -0.10; skin = @(240, 204, 176); shade = @(204, 154, 126); blush = @(214, 130, 110); blushAlpha = 60; w = 4.0; h = 3.7; wing = 0.45; iris = @(70, 54, 46); light = @(130, 100, 78); dark = @(34, 26, 28); line = @(44, 32, 34); fold = @(172, 116, 94)
+	brow = @(44, 38, 42); browShape = @(-4.2, 3.9, 0.8, 7.0, 4.8, 7.2, 5.2, 6.1, 0.9, 5.3, -4.3, 2.1); mouth = @(-2.5, -12.2, 0, -11.5, 2.5, -12.2)
+	lines = @(@(-0.8, 0.6, -0.55, 2.4), @(0.8, 0.6, 0.55, 2.4)) }
 
 # ---------------------------------------------------------------- signs and posters
 function Text($text, $size, $c, $x, $y, $w, $h, $style = 'Bold', $align = 'Center') {
@@ -161,15 +161,17 @@ New-Canvas 512 320; $g.Clear((Color @(34, 160, 96))); Text 'UNLOCKED' 66 @(255, 
 $pen = New-Object Drawing.Pen ([Drawing.Color]::White), 30; $pen.StartCap = $pen.EndCap = 'Round'; $pen.LineJoin = 'Round'; $g.DrawLines($pen, (Points @(188, 116, 238, 164, 330, 60))); Save-Canvas 'screendone'
 
 # ---------------------------------------------------------------- outside and floor
-New-Canvas 1024 1024	# school yard behind the windows
-$grad = New-Object Drawing.Drawing2D.LinearGradientBrush (New-Object Drawing.PointF 0, 0), (New-Object Drawing.PointF 0, 760), (Color @(110, 188, 240)), (Color @(214, 240, 252))
+New-Canvas 1024 1024	# the school at night behind the windows
+$grad = New-Object Drawing.Drawing2D.LinearGradientBrush (New-Object Drawing.PointF 0, 0), (New-Object Drawing.PointF 0, 820), (Color @(22, 36, 88)), (Color @(92, 116, 178))
 $g.FillRectangle($grad, 0, 0, 1024, 1024)
-foreach ($c in @(230, 250, 150, 54), @(330, 210, 120, 66), @(420, 260, 150, 50), @(760, 400, 160, 50), @(850, 366, 110, 56)) { $g.FillEllipse((Brush @(255, 255, 255) 235), $c[0] - $c[2], $c[1] - $c[3], 2 * $c[2], 2 * $c[3]) }
-$g.FillRectangle((Brush @(248, 238, 220)), 560, 560, 500, 260); $g.FillRectangle((Brush @(226, 128, 104)), 545, 540, 500, 30)	# opposite block
-foreach ($r in 0, 1) { foreach ($k in 0..4) { $g.FillRectangle((Brush @(150, 200, 226)), 590 + 88 * $k, 595 + 105 * $r, 58, 62) } }
 $rng = New-Object Random 9
-for ($i = 0; $i -lt 260; $i++) { $x = $rng.Next(-40, 1064); $y = 800 + $rng.Next(-1, 2) * 40 - [int](110 * [Math]::Abs([Math]::Sin($x / 130.0))) + $rng.Next(60); $r = $rng.Next(34, 74); $t = $rng.NextDouble(); $g.FillEllipse((Brush @([int](84 + 70 * $t), [int](158 + 52 * $t), [int](88 + 30 * $t))), $x - $r, $y - $r, 2 * $r, 2 * $r) }
-$g.FillRectangle((Brush @(150, 206, 122)), 0, 890, 1024, 140)
+for ($i = 0; $i -lt 130; $i++) { $d = 2 + 4 * $rng.NextDouble(); $g.FillEllipse((Brush @(255, 250, 225) $rng.Next(110, 255)), $rng.Next(1024), $rng.Next(560), $d, $d) }
+Blob @(255, 240, 190) 150 270 240 220 220; $g.FillEllipse((Brush @(255, 246, 208)), 196, 166, 148, 148); $g.FillEllipse((Brush @(240, 224, 178)), 232, 196, 30, 26); $g.FillEllipse((Brush @(240, 224, 178)), 282, 250, 22, 20)
+foreach ($c in @(620, 250, 170, 30), @(720, 226, 120, 34), @(150, 430, 190, 28)) { $g.FillEllipse((Brush @(150, 168, 214) 110), $c[0] - $c[2], $c[1] - $c[3], 2 * $c[2], 2 * $c[3]) }
+$g.FillRectangle((Brush @(58, 66, 112)), 540, 520, 500, 340); $g.FillRectangle((Brush @(40, 46, 86)), 525, 500, 500, 30)	# opposite block, some rooms still lit
+foreach ($r in 0, 1, 2) { foreach ($k in 0..4) { $on = $rng.NextDouble() -lt 0.55; $g.FillRectangle((Brush $(if ($on) { @(255, 208, 116) } else { @(36, 44, 84) })), 570 + 90 * $k, 552 + 92 * $r, 60, 56) } }
+for ($i = 0; $i -lt 260; $i++) { $x = $rng.Next(-40, 1064); $y = 810 + $rng.Next(-1, 2) * 40 - [int](110 * [Math]::Abs([Math]::Sin($x / 130.0))) + $rng.Next(60); $r = $rng.Next(34, 74); $t = $rng.NextDouble(); $g.FillEllipse((Brush @([int](24 + 26 * $t), [int](52 + 40 * $t), [int](74 + 34 * $t))), $x - $r, $y - $r, 2 * $r, 2 * $r) }
+$g.FillRectangle((Brush @(30, 58, 76)), 0, 890, 1024, 140)
 Save-Canvas 'view'
 foreach ($r in 0, 1) {
 	New-Canvas 1024 700

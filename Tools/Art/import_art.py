@@ -5,8 +5,12 @@ Run through Tools/BuildArt.ps1. Overwrites what it generated before.
 import glob
 import json
 import os
+import sys
 
 import unreal
+
+sys.path.insert(0, "D:/UE/IdentityVI/Tools/Art")
+import chibi
 
 SRC = "D:/UE/IdentityVI/Saved/ArtSource"
 ART = "/Game/IVI/Art"
@@ -164,7 +168,7 @@ MATERIALS = {
     # characters
     "Cloth": dict(tex="poly_wool_herringbone", Detail=0.12, Flat=(1, 1, 1), Desaturate=1.0, Tiling=4.0, Bump=0.35, RoughBase=0.7, RoughTexture=0.2, **FIGURE),
     "Skin": dict(FLAT, RoughBase=0.65, RoughTexture=0.1, **FIGURE),
-    "Hair": dict(FLAT, RoughBase=0.5, RoughTexture=0.1, **FIGURE),
+    "Hair": dict(FLAT, RoughBase=0.6, RoughTexture=0.1, **dict(FIGURE, Fill=0.42)),
     "Outline": dict(FLAT, RoughBase=1.0, RoughTexture=0.0, Fill=0.2),
     # pictures
     "Rug0": painted("rug0", RoughBase=0.85, Fill=0.0),
@@ -175,11 +179,13 @@ MATERIALS = {
     "Board": painted("board"),
     "Detention": painted("detention", Fill=0.3),
     "Exit": painted("exit", Fill=1.6),
-    "View": painted("view", Tint=(0.5, 0.5, 0.5), Fill=2.6),
+    "View": painted("view", Tint=(0.5, 0.5, 0.5), Fill=1.1),
     "Screen": painted("screen", Tint=(0.5, 0.5, 0.5), RoughBase=0.2, Fill=2.6),
     "ScreenDone": painted("screendone", Tint=(0.5, 0.5, 0.5), RoughBase=0.2, Fill=2.6),
     # emissive
-    "LampWhite": dict(FLAT, Glow=3.2, GlowColor=(1.0, 0.97, 0.90)),
+    "LampWhite": dict(FLAT, Glow=3.2, GlowColor=(1.0, 0.86, 0.62)),
+    "LampOff": dict(FLAT, Flat=(0.55, 0.58, 0.62)),
+    "LampWarm": dict(FLAT, Glow=7.0, GlowColor=(1.0, 0.70, 0.34)),
     "KeypadGlow": dict(FLAT, Flat=(0.01, 0.03, 0.015), Glow=2.0, GlowColor=(0.10, 0.90, 0.35)),
     "VentGlow": dict(FLAT, Glow=4.0, GlowColor=(1.0, 0.55, 0.10)),
 }
@@ -240,9 +246,37 @@ def static_meshes():
     unreal.log("ART static meshes done")
 
 
+def chibi_bones(manny):
+    """A copy of the mannequin whose bones are moved to the chibi positions; the characters take their bones from it."""
+    path = f"{ART}/Characters/SKM_ChibiBones"
+    if EAL.does_asset_exist(path):
+        EAL.delete_asset(path)
+    copy = must(EAL.duplicate_asset(manny.get_path_name(), path), path)
+    tool = unreal.SkeletonModifier()
+    must(tool.set_skeletal_mesh(copy), "skeleton modifier")
+    want, names, local, world = chibi.positions(), [], [], {}
+    for bone in tool.get_all_bone_names():      # parents come first
+        key, parent = str(bone), str(tool.get_parent_name(bone))
+        world[key] = unreal.Transform(location=unreal.Vector(*want[key]), rotation=tool.get_bone_transform(bone, True).rotation.rotator())
+        names.append(bone)
+        local.append(unreal.MathLibrary.make_relative_transform(world[key], world[parent]) if parent in world else world[key])
+    must(tool.set_bones_transforms(names, local, True), "move bones")
+    must(tool.commit_skeleton_to_skeletal_mesh(), "commit bones")
+    check = unreal.SkeletonModifier()
+    check.set_skeletal_mesh(copy)
+    for bone in ("head", "hand_l", "foot_r"):
+        found = check.get_bone_transform(bone, True).translation
+        if max(abs(a - b) for a, b in zip((found.x, found.y, found.z), want[bone])) > 0.1:
+            raise RuntimeError(f"ART bone {bone} is at {found}, wanted {want[bone]}")
+    return copy
+
+
 def characters():
-    source = must(unreal.load_asset("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple"), "Manny")
-    skeleton = source.get_editor_property("skeleton")
+    manny = must(unreal.load_asset("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple"), "Manny")
+    skeleton = manny.get_editor_property("skeleton")
+    must(unreal.IVArtTools.keep_mesh_proportions(skeleton), "retargeting")
+    EAL.save_loaded_asset(skeleton)
+    source = chibi_bones(manny)
     reference = unreal.DynamicMesh()
     unreal.GeometryScript_AssetUtils.copy_mesh_from_skeletal_mesh(source, reference, unreal.GeometryScriptCopyMeshFromAssetOptions(), unreal.GeometryScriptMeshReadLOD())
     bones = unreal.GeometryScript_BoneWeights
@@ -273,8 +307,12 @@ def characters():
         asset = next(a for a in (asset if isinstance(asset, tuple) else (asset,)) if isinstance(a, unreal.SkeletalMesh))
         used = asset.get_editor_property("materials")
         unreal.log(f"ART {name}: {len(weights)} vertices, bones {index}, slots {[str(m.material_interface.get_name()) if m.material_interface else None for m in used]}")
-        asset.set_editor_property("physics_asset", source.get_editor_property("physics_asset"))
+        # no physics asset: the mannequin one has the wrong size and nothing in the game uses it
+        check = unreal.SkeletonModifier()
+        check.set_skeletal_mesh(asset)
+        unreal.log(f"ART {name} head bone at {check.get_bone_transform('head', True).translation}")
         EAL.save_loaded_asset(asset)
+    EAL.delete_asset(f"{ART}/Characters/SKM_ChibiBones")
 
 
 stages = os.environ.get("ART_STAGES", "textures materials meshes characters").split()

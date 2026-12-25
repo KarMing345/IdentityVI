@@ -1,6 +1,7 @@
 """
-Anime-style school characters built around the UE mannequin skeleton, so all its animations keep working.
-Mesh space: +X = the character's left, +Y = forward, Z up. Bone positions are SKM_Manny's reference pose.
+Chibi school characters, about two and a half heads tall, on the shortened mannequin skeleton from chibi.py.
+Mesh space: +X = the character's left, +Y = forward, Z up.
+The head is modelled in "head units" (radius about 17, the unit paint.ps1 paints the faces in) and enlarged by HEAD_SCALE.
 """
 import math
 import os
@@ -8,46 +9,21 @@ import random
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import chibi
 from kit import *
+from kit import _flat
 
-SHOULDER, ELBOW, WRIST, KNUCKLE = (18.5, -2.5, 143), (35, -1.9, 121), (47.8, 15.7, 104.5), (51.2, 21, 99)
-HEAD = np.array([0, 2.0, 182.0])
-RADII = np.array([16.5, 15.5, 18.0])
-B = {n: {n: 1.0} for n in ("pelvis", "spine_01", "spine_02", "spine_03", "spine_04", "spine_05", "neck_01", "neck_02", "head", "clavicle_l", "upperarm_l", "lowerarm_l", "hand_l",
-                           "thigh_l", "calf_l", "foot_l", "ball_l")}
+P = {k: np.array(v) for k, v in chibi.positions().items()}
+B = {n: {n: 1.0} for n in P}
+HEAD = np.array([0.0, 0.0, 0.0])
+RADII = np.array([17.0, 15.6, 16.2])
+HEAD_SCALE = 1.62
+HEAD_CENTER = np.array([0.0, P["head"][1] + 0.6, 109.0])
+STEEL, SHIRT, NAVY, BLACK = (0.75, 0.77, 0.80), (0.88, 0.90, 0.94), (0.06, 0.11, 0.27), (0.045, 0.04, 0.05)
 
 
 def shade(c, k):
     return tuple(x * k for x in c)
-
-
-def spine(z):
-    """Smooth weights up the torso."""
-    marks = [(88, "pelvis"), (97, "pelvis"), (101, "spine_01"), (108, "spine_02"), (115, "spine_03"), (126, "spine_04"), (141, "spine_05"), (200, "spine_05")]
-    for (z0, a), (z1, b) in zip(marks, marks[1:]):
-        if z <= z1:
-            return blend(B[a], B[b], max(0, min(1, (z - z0) / (z1 - z0))))
-    return B["spine_05"]
-
-
-def torso(rings, mat, color, seg=24, power=0.85):
-    """rings: (z, centre y, half width, half depth)"""
-    p = loft([(0, y, z, rx, ry) for z, y, rx, ry in rings], mat, color, seg, 4, up=(0, 1, 0), power=power)
-    p.w = [spine(v[2]) for v in p.v]
-    return p
-
-
-def on_head(x, z, lift=0.0):
-    """Point on the front of the head at offset (x, z) from its centre."""
-    k = max(0, 1 - (x / RADII[0]) ** 2 - (z / RADII[2]) ** 2)
-    return HEAD + (x, RADII[1] * math.sqrt(k) + lift, z)
-
-
-def rigid(parts, bone="head"):
-    out = [p for p in _flat(parts)]
-    for p in out:
-        p.w = [{bone: 1.0}] * len(p.v)
-    return out
 
 
 def linear(rgb):
@@ -55,90 +31,39 @@ def linear(rgb):
     return tuple(((c / 255 + 0.055) / 1.055) ** 2.4 for c in rgb)
 
 
-def head(name, skin):
-    """Smooth skull with a small chin; eyes and mouth are painted on by paint.ps1 and projected from the front."""
-    skull = ellipsoid(*HEAD, *RADII, f"Face{name}", WHITE, 48, 34)
-    for v in skull.v:
-        d = (HEAD[2] - v[2]) / RADII[2]
-        front = v[1] > HEAD[1]
-        if d > 0:
-            v[0] *= 1 - 0.36 * d ** 2.2
-            v[1] += (1.6 * d if front else 3.0 * d * d)
-        if front:
-            x, z = v[0], v[2] - HEAD[2]
-            v[1] += 1.0 * math.exp(-(x / 2.0) ** 2 - ((z + 7.4) / 2.6) ** 2)       # tip of the nose
-            v[1] -= 0.8 * math.exp(-((abs(x) - 6.4) / 3.2) ** 2 - ((z + 2.5) / 3.6) ** 2)      # eye sockets
-    # the back of the head uses the plain skin at the edge of the picture
-    skull.uv = [(0.5 + (v[0] / 34 if v[1] > HEAD[1] - 1 else math.copysign(0.495, v[0])), 0.5 - (v[2] - HEAD[2]) / 38) for v in skull.v]
-    skull.ao = False
-    ears = [ellipsoid(s * 16.0, 1, 178.5, 1.6, 3.0, 4.2, "Skin", shade(skin, 0.95), 12, 8) for s in (-1, 1)]
-    return rigid([skull] + ears)
-
-def neck(skin):
-    p = loft([(0, -1.5, 146, 5.6, 5.4), (0, -0.6, 156, 4.6, 4.6), (0, 0.6, 168, 5.2, 5.2)], "Skin", shade(skin, 0.75), 14, 3, up=(0, 1, 0),
-             weights=[B["spine_05"], blend(B["neck_01"], B["neck_02"], 0.5), B["head"]])
-    return p
+# ------------------------------------------------------------------ weights
+def spine(z):
+    names = ("pelvis", "spine_01", "spine_02", "spine_03", "spine_04", "spine_05")
+    for a, b in zip(names, names[1:]):
+        if z <= P[b][2]:
+            return blend(B[a], B[b], max(0, min(1, (z - P[a][2]) / (P[b][2] - P[a][2]))))
+    return B["spine_05"]
 
 
-def arm(sleeve, skin, cuff, mat="Cloth", loose=1.0, short=False):
-    """Left arm; the caller mirrors it."""
-    mid = (np.array(ELBOW) + WRIST) / 2
-    U, F, H = B["upperarm_l"], B["lowerarm_l"], B["hand_l"]
-    s = np.array(SHOULDER)
-    e = np.array(ELBOW)
-    w = np.array(WRIST)
-    pts = [(*(s + (-8, 0.6, -2.5)), 3.6, 5.0), (*(s + (-1, 0, 0)), 5.9, 6.4), (*(s * 0.5 + e * 0.5), 4.9, 5.0), (*(e * 0.88 + s * 0.12), 4.5, 4.6), (*e, 4.5, 4.6), (*(e * 0.86 + w * 0.14), 4.5, 4.6)]
-    wts = [blend(B["clavicle_l"], B["spine_05"], 0.4), blend(U, B["clavicle_l"], 0.25), U, blend(U, F, 0.2), blend(U, F, 0.5), blend(U, F, 0.85)]
-    if short:
-        pts, wts = pts[:3] + [(*(s * 0.3 + e * 0.7), 5.6, 5.6)], wts[:3] + [U]
-        parts = [loft([(x, y, z, a * loose, b * loose) for x, y, z, a, b in pts], mat, sleeve, 16, 4, wts)]
-        fore = [(*(s * 0.4 + e * 0.6), 3.3, 3.3), (*(e * 0.88 + s * 0.12), 3.2, 3.2), (*e, 3.2, 3.2), (*mid, 3.0, 3.0), (*w, 2.6, 2.6)]
-        parts.append(loft(fore, "Skin", skin, 12, 4, [U, blend(U, F, 0.2), blend(U, F, 0.5), F, blend(F, H, 0.5)]))
-    else:
-        pts += [(*mid, 4.3, 4.3), (*(w * 0.94 + e * 0.06), 4.6, 4.6)]
-        wts += [F, blend(F, H, 0.25)]
-        parts = [loft([(x, y, z, a * loose, b * loose) for x, y, z, a, b in pts], mat, sleeve, 16, 4, wts)]
-        d = (w - e) / np.linalg.norm(w - e)
-        parts.append(loft([(*(w - d * 3.4), 4.9 * loose, 4.9 * loose), (*(w - d * 0.4), 5.1 * loose, 5.1 * loose), (*(w + d * 0.3), 3.8, 3.8)], mat, cuff, 16, 2, [F, blend(F, H, 0.4), blend(F, H, 0.5)]))
-    # palm, thumb and four slightly bent fingers
-    k = np.array(KNUCKLE)
-    d = (k - w) / np.linalg.norm(k - w)
-    across = np.array((0.5, -0.75, 0.3))
-    across -= d * np.dot(across, d)
-    across /= np.linalg.norm(across)
-    palm = np.cross(across, d)
-    palm *= -np.sign(palm[0])       # towards the body
-    hand = [loft([(*(w - d * 2.5), 2.3, 2.5), (*(w + d * 2), 2.2, 3.4), (*k, 2.0, 4.1), (*(k + d * 1.6), 1.5, 3.8)], "Skin", skin, 14, 3, up=across)]
-    for f, length in ((-2.9, 6.2), (-1.0, 7.4), (1.0, 7.0), (2.9, 5.4)):
-        base = k + across * f
-        hand.append(loft([(*base, 1.05, 1.05), (*(base + d * length * 0.5 + palm * 0.4), 1.0, 1.0), (*(base + d * length + palm * 1.6), 0.8, 0.8), (*(base + d * (length + 0.9) + palm * 2.0), 0.15, 0.15)], "Skin", skin, 8, 3))
-    thumb = w + d * 1.6 - across * 2.6
-    hand.append(loft([(*thumb, 1.4, 1.4), (*(thumb + d * 3 - across * 2.2 + palm * 1), 1.2, 1.2), (*(thumb + d * 6 - across * 2.6 + palm * 2), 0.9, 0.9), (*(thumb + d * 7 - across * 2.5 + palm * 2.3), 0.15, 0.15)], "Skin", skin, 8, 3))
-    return parts + rigid(hand, "hand_l")
+def on_spine(v):
+    return spine(v[2])
 
-def leg(color, shoe, sock=None, bare=None, radius=1.0, sole=(0.05, 0.04, 0.04), mat="Cloth", knee_patch=None):
-    T, C, F, P = B["thigh_l"], B["calf_l"], B["foot_l"], B["pelvis"]
-    parts = []
-    hip = [(8.2, 1.6, 97, 8.4, 9.4), (9.6, 2.2, 86, 8.0, 8.6), (11, 2.6, 68, 6.8, 7.0)]
-    if bare:        # shorts, bare knees, long socks
-        parts.append(loft([(x, y, z, a * radius, b * radius) for x, y, z, a, b in hip + [(11.6, 2.6, 58, 7.6, 7.8)]], mat, color, 18, 4, [blend(P, T, 0.5), blend(P, T, 0.85), T, T], up=(0, 1, 0)))
-        parts.append(loft([(11.2, 2.6, 66, 4.6, 4.8), (12.0, 2.6, 56, 4.2, 4.4), (12.3, 2.7, 50, 4.3, 4.6), (12.6, 2.2, 42, 4.0, 4.2)], "Skin", bare, 14, 4, [T, blend(T, C, 0.2), blend(T, C, 0.5), C], up=(0, 1, 0)))
-        parts.append(loft([(12.4, 2.5, 44.5, 4.9, 5.1), (12.5, 2.3, 42, 4.7, 4.9), (13, 1.2, 30, 4.3, 4.7), (13.7, -0.4, 15, 3.6, 3.8), (14, -0.9, 7, 3.7, 4.0)], "Cloth", sock, 16, 3, [C, C, C, blend(C, F, 0.2), F], up=(0, 1, 0)))
-    else:
-        pts = hip + [(12, 2.6, 55, 6.0, 6.2), (12.3, 2.7, 50, 5.9, 6.1), (12.6, 2.2, 44, 5.8, 6.0), (13.3, 0.6, 26, 5.4, 5.6), (13.9, -0.4, 11, 5.6, 6.2)]
-        parts.append(loft([(x, y, z, a * radius, b * radius) for x, y, z, a, b in pts], mat, color, 18, 4,
-                          [blend(P, T, 0.5), blend(P, T, 0.85), T, blend(T, C, 0.15), blend(T, C, 0.5), blend(T, C, 0.85), C, blend(C, F, 0.3)], up=(0, 1, 0)))
-        if knee_patch:
-            q = box(12.3, 2.7 + 6.0 * radius, 50, 6, 1, 7, "Cloth", knee_patch, 0.4)
-            q.w = [blend(T, C, 0.5)] * len(q.v)
-            parts.append(q)
-    foot = loft([(14, -8.0, 4.2, 1.5, 1.5), (14, -6.5, 4.6, 4.4, 4.4), (14.2, 0, 5.4, 5.0, 5.2), (15, 9, 4.8, 5.4, 4.6), (16, 17, 4.2, 5.6, 4.4), (16.4, 22, 3.8, 4.4, 3.5), (16.5, 24.5, 3.5, 0.8, 0.8)], "Leather", shoe, 18, 3, up=(0, 0, 1))
-    foot.v[:, 2] = np.maximum(foot.v[:, 2], 1.0)
-    under = loft([(14, -8.6, 1.1, 1.2, 1.1), (14, -7, 1.1, 5.0, 1.2), (14.2, 0, 1.1, 5.3, 1.2), (15, 9, 1.1, 6.0, 1.2), (16, 17, 1.1, 6.2, 1.2), (16.4, 23, 1.1, 4.8, 1.2), (16.5, 25.4, 1.1, 0.8, 1.0)], "Leather", sole, 14, 3, up=(0, 0, 1))
-    for p in (foot, under):
-        p.w = [blend(F, B["ball_l"], max(0, min(1, (v[1] - 10) / 6))) for v in p.v]
-    laces = rigid([box(14.8, 6 + k * 3, 10.4 - k * 0.55, 6, 0.8, 0.7, "Cloth", (0.8, 0.76, 0.66), 0.2) for k in range(3)], "foot_l")
-    return parts + [foot, under] + laces
+
+def hem(v, top=47, bottom=26):
+    """Skirts and coat tails follow both legs a little."""
+    k = max(0, min(1, (top - v[2]) / (top - bottom)))
+    if k == 0:
+        return spine(v[2])
+    side = max(0, min(1, 0.5 + v[0] / 16))
+    side = side * side * (3 - 2 * side)
+    legs = 0.7 * k ** 0.8
+    return {b: x for b, x in (("pelvis", 1 - legs), ("thigh_l", legs * side), ("thigh_r", legs * (1 - side))) if x > 0.001}
+
+
+def attach(parts, fn=on_spine):
+    out = list(_flat(parts))
+    for p in out:
+        p.w = [fn(v) for v in p.v]
+    return out
+
+
+def rigid(parts, bone="head"):
+    return attach(parts, lambda v: B[bone])
 
 
 def both(parts):
@@ -146,313 +71,390 @@ def both(parts):
     return parts + [p.mirror_x() for p in parts]
 
 
-def skirt_weights(v, top, bottom):
-    k = max(0, min(1, (top - v[2]) / (top - bottom)))
-    side = max(0, min(1, 0.5 + v[0] / 18))
-    side = side * side * (3 - 2 * side)
-    legs = 0.85 * k ** 0.8
-    return {b: x for b, x in (("pelvis", 1 - legs), ("thigh_l", legs * side), ("thigh_r", legs * (1 - side))) if x > 0.001}
+# ------------------------------------------------------------------ body
+class Body:
+    """Smooth torso from rings (z, centre y, half width, half depth); panels lie on its surface."""
 
+    def __init__(self, rings):
+        self.rings = rings
+        self.rows = spline(rings, 6)
 
-def cape(profile, a0, a1, mat, color, cols=40, fold=0.0, folds=8, thick=1.2, lining=None):
-    """Open cloth around the body between angles a0 and a1 (0 = front, degrees). profile: (z, rx, ry, centre y)."""
-    rows = spline(profile, 5)
-    out = []
-    for inner in (False, True):
+    def loft(self, mat, color, fn=hem):
+        return attach(loft([(0, y, z, rx, ry) for z, y, rx, ry in self.rings], mat, color, 32, 5, up=(0, 1, 0)), fn)
+
+    def surface(self, x, z, side=1):
+        cy, rx, ry = (np.interp(z, self.rows[:, 0], self.rows[:, k]) for k in (1, 2, 3))
+        return cy + side * ry * math.sqrt(max(0.0, 1 - (x / rx) ** 2))
+
+    def panel(self, rows, mat, color, lift=0.5, side=1, cols=8, fn=hem):
+        """Soft raised shape on the front (side=1) or back; rows: (z, left x, right x) from top to bottom."""
+        rows = np.array(rows, dtype=float)
+        t = np.linspace(0, len(rows) - 1, (len(rows) - 1) * 4 + 1)
+        dense = np.stack([np.interp(t, range(len(rows)), rows[:, k]) for k in range(3)], axis=1)
+        dense = np.vstack([dense[:1], dense, dense[-1:]])
         verts, faces = [], []
-        for z, rx, ry, cy in rows:
-            t = (rows[0][0] - z) / (rows[0][0] - rows[-1][0])
-            for i in range(cols + 1):
-                a = math.radians(a0 + (a1 - a0) * i / cols)
-                k = 1 + fold * t * math.sin(a * folds)
-                verts.append(((rx * k - inner * thick) * math.sin(a), cy + (ry * k - inner * thick) * math.cos(a), z))
-        for j in range(len(rows) - 1):
-            for i in range(cols):
-                a = j * (cols + 1) + i
-                f = (a, a + 1, a + cols + 2, a + cols + 1)
-                faces.append(f if inner else f[::-1])
-        out.append(Part(verts, faces, mat, lining if inner and lining else shade(color, 0.6 if inner else 1), 75, closed=False))
-    # orient by the first face: outside must point away from the axis
-    for p, want in zip(out, (1, -1)):
+        for j, (z, a, b) in enumerate(dense):
+            for i in range(cols + 3):
+                x = a + (b - a) * min(max(i - 1, 0), cols) / cols
+                rim = j in (0, len(dense) - 1) or i in (0, cols + 2)
+                verts.append((x, self.surface(x, z, side) + side * (-0.8 if rim else lift), z))
+        w = cols + 3
+        for j in range(len(dense) - 1):
+            for i in range(w - 1):
+                f = (j * w + i, (j + 1) * w + i, (j + 1) * w + i + 1, j * w + i + 1)
+                faces.append(f if side > 0 else f[::-1])
+        p = Part(verts, faces, mat, color, 60, closed=False)
         n, _ = corner_normals(p)
-        c = p.v[list(p.f[0])].mean(axis=0) - (0, profile[0][3], 0)
-        if np.dot(n[0][:2], c[:2]) * want < 0:
+        if sum(x[1] for x in n) * side < 0:
             p.f = [f[::-1] for f in p.f]
+        return attach(p, fn)
+
+    def grown(self, k, low=None, high=None):
+        return Body([(z, y, rx * k, ry * k) for z, y, rx, ry in self.rings if (low is None or z >= low) and (high is None or z <= high)])
+
+
+TORSO = Body([(37, 1.0, 9.5, 8.4), (41, 1.0, 12.0, 10.0), (47, 1.2, 12.4, 10.2), (54, 1.2, 11.6, 9.7), (62, 0.9, 11.4, 9.4), (69, 0.4, 10.6, 8.7), (74, 0.0, 8.2, 7.2), (78, 0.0, 5.6, 5.6)])
+
+
+def neck(skin):
+    return attach(loft([(0, 0, 73, 5.0, 5.0), (0, 0, 80, 4.8, 4.8), (0, 0.4, 90, 5.2, 5.2)], "Skin", shade(skin, 0.86), 16, 3, up=(0, 1, 0)), lambda v: B["spine_05"] if v[2] < 78 else B["head"])
+
+
+def collar(color, body=TORSO, lift=1.2):
+    parts = attach(loft([(0, 0, 74.6, 7.6, 7.0), (0, 0.1, 77.6, 6.6, 6.4), (0, 0.2, 80, 6.0, 6.0)], "Cloth", color, 24, 3, up=(0, 1, 0)))
+    for s in (-1, 1):
+        rows = [(77.0, 0.3, 3.6), (74.0, 0.8, 6.4), (71.4, 2.6, 6.0), (69.4, 4.4, 5.0)]
+        parts += body.panel([(z, min(s * a, s * b), max(s * a, s * b)) for z, a, b in rows], "Cloth", color, lift)
+    return parts
+
+
+def tie(color, body=TORSO, bottom=54, lift=1.7):
+    return body.panel([(74.6, -1.7, 1.7), (72.6, -2.1, 2.1), (71.0, -1.2, 1.2)], "Cloth", shade(color, 1.15), lift + 0.7, cols=6) + \
+        body.panel([(71.6, -1.2, 1.2), (bottom + 5, -2.7, 2.7), (bottom + 2.6, -2.7, 2.7), (bottom, -0.2, 0.2)], "Cloth", color, lift, cols=6)
+
+
+def arm(sleeve, skin, cuff=None, short=False, stripe=None, wide=1.0):
+    """Left arm with a mitten hand; the caller mirrors it."""
+    s, e, w = P["upperarm_l"], P["lowerarm_l"], P["hand_l"]
+    U, F, H = B["upperarm_l"], B["lowerarm_l"], B["hand_l"]
+    d = (w - e) / np.linalg.norm(w - e)
+    root = blend(U, B["clavicle_l"], 0.5)
+    parts = []
+    if short:
+        end = s * 0.42 + e * 0.58
+        parts.append(loft([(*(s + (-5.0, 0.4, 0.2)), 4.0, 4.4), (*(s + (0.3, 0, 0.2)), 5.3, 5.3), (*(s * 0.7 + e * 0.3), 5.7, 5.7), (*end, 6.0, 6.0)], "Cloth", sleeve, 20, 4, [blend(B["clavicle_l"], B["spine_05"], 0.5), root, U, U]))
+        parts.append(loft([(*(end + (e - s) * 0.02), 6.2, 6.2), (*(end - (e - s) * 0.10), 6.15, 6.15)], "Cloth", cuff or shade(sleeve, 0.92), 20, 1, [U, U]))
+        parts.append(loft([(*(s * 0.55 + e * 0.45), 3.6, 3.6), (*e, 3.7, 3.7), (*((e + w) / 2), 3.5, 3.5), (*w, 3.1, 3.1)], "Skin", skin, 16, 4, [U, blend(U, F, 0.5), F, blend(F, H, 0.5)]))
+    else:
+        parts.append(loft([(*(s + (-5.0, 0.4, 0.2)), 4.0 * wide, 4.4 * wide), (*(s + (0.3, 0, 0.2)), 5.3 * wide, 5.3 * wide), (*((s + e) / 2), 5.2 * wide, 5.2 * wide), (*e, 5.1 * wide, 5.1 * wide), (*((e + w) / 2), 5.1 * wide, 5.1 * wide), (*(w - d * 0.4), 5.3 * wide, 5.3 * wide)],
+                          "Cloth", sleeve, 20, 4, [blend(B["clavicle_l"], B["spine_05"], 0.5), root, U, blend(U, F, 0.5), F, blend(F, H, 0.35)]))
+        parts.append(loft([(*(w - d * 2.6), 5.5 * wide, 5.5 * wide), (*(w + d * 0.3), 5.6 * wide, 5.6 * wide)], "Cloth", cuff or shade(sleeve, 0.8), 20, 1, [blend(F, H, 0.3), blend(F, H, 0.5)]))
+        if stripe:
+            out = np.array((0.70, 0.0, 0.71)) * 5.15 * wide
+            parts.append(loft([(*(q + out), 0.6, 1.3) for q in (s * 0.72 + e * 0.28, (s + e) / 2, e, (e + w) / 2, w - d * 2.4)], "Cloth", stripe, 8, 4, [U, U, blend(U, F, 0.5), F, blend(F, H, 0.3)], up=(0, 1, 0)))
+    # palm and closed fingers in one round shape, plus a thumb
+    across = np.array((0.5, -0.75, 0.3))
+    across = across - d * np.dot(across, d)
+    across /= np.linalg.norm(across)
+    hand = [loft([(*(w - d * 1.5), 2.8, 2.8), (*(w + d * 1.6), 3.3, 3.7), (*(w + d * 4.6), 3.5, 4.2), (*(w + d * 7.2), 2.8, 3.4), (*(w + d * 8.8), 0.8, 1.0)], "Skin", skin, 18, 4, up=across)]
+    thumb = w + d * 2.2 - across * 3.0
+    hand.append(loft([(*thumb, 1.7, 1.7), (*(thumb + d * 2.0 - across * 1.5), 1.6, 1.6), (*(thumb + d * 4.0 - across * 1.7), 0.4, 0.4)], "Skin", skin, 12, 4))
+    return parts + rigid(hand, "hand_l")
+
+
+def leg(color, shoe, sole, sock=None, skin=None, cuff=None):
+    t, k, f = P["thigh_l"], P["calf_l"], P["foot_l"]
+    T, C, F, Q = B["thigh_l"], B["calf_l"], B["foot_l"], B["pelvis"]
+    ankle = f + (0, 0, 2.5)
+    parts = []
+    if skin:
+        parts.append(loft([(*(t + (0, 0, 1)), 5.0, 5.2), (*((t + k) / 2), 4.8, 5.0), (*k, 4.4, 4.6), (*((k + ankle) / 2), 4.2, 4.4)], "Skin", skin, 18, 4, [blend(Q, T, 0.6), T, blend(T, C, 0.5), C], up=(0, 1, 0)))
+        parts.append(loft([(*(k - (0, 0, 2.0)), 5.0, 5.2), (*(k * 0.8 + ankle * 0.2 - (0, 0, 2.0)), 4.8, 5.0), (*((k + ankle) / 2), 4.6, 4.8), (*ankle, 4.4, 4.7)], "Cloth", sock, 18, 4, [C, C, C, blend(C, F, 0.6)], up=(0, 1, 0)))
+    else:
+        parts.append(loft([(*(t + (-0.6, 0, 3.5)), 6.0, 7.6), (*(t + (-0.2, 0, -3)), 6.3, 7.2), (*((t + k) / 2), 6.1, 6.6), (*k, 5.8, 6.1), (*((k + ankle) / 2), 5.7, 5.9), (*ankle, 5.9, 6.2)], "Cloth", color, 22, 4,
+                          [blend(Q, T, 0.45), blend(Q, T, 0.8), T, blend(T, C, 0.5), C, blend(C, F, 0.45)], up=(0, 1, 0)))
+        if cuff:
+            parts.append(loft([(*(ankle + (0, 0, 0.2)), 6.2, 6.5), (*(ankle + (0, 0, 2.6)), 6.15, 6.45)], "Cloth", cuff, 22, 1, [blend(C, F, 0.45), C], up=(0, 1, 0)))
+    # round shoe with a thick sole
+    x, y = f[0] + 0.6, f[1]
+    upper = ellipsoid(x, y + 3.6, 4.6, 6.4, 10.6, 5.6, "Leather", shoe, 24, 14)
+    upper.v[:, 2] = np.maximum(upper.v[:, 2] - 0.16 * np.maximum(0, upper.v[:, 1] - y - 3), 1.6)
+    under = ellipsoid(x, y + 3.8, 1.6, 6.8, 11.1, 1.7, "Leather", sole, 24, 8)
+    under.v[:, 2] = np.maximum(under.v[:, 2], 0.4)
+    for p in (upper, under):
+        p.w = [blend(F, B["ball_l"], max(0, min(1, (v[1] - y - 6) / 5))) for v in p.v]
+    laces = rigid([loft([(x - 2.4, y + 5.6 + 2.2 * i, 8.5 - 0.85 * i, 0.5, 0.5), (x, y + 5.9 + 2.2 * i, 9.2 - 0.9 * i, 0.5, 0.5), (x + 2.4, y + 5.6 + 2.2 * i, 8.5 - 0.85 * i, 0.5, 0.5)], "Cloth", (0.92, 0.90, 0.84), 8, 3) for i in range(2)], "foot_l")
+    return parts + [upper, under] + laces
+
+
+def armband(color, stripe, wide=1.0):
+    s, e = P["upperarm_l"], P["lowerarm_l"]
+    out = []
+    for a, b, r, c in ((0.36, 0.78, 6.0, color), (0.50, 0.64, 6.15, stripe)):
+        out.append(loft([(*(s * (1 - a) + e * a), r * wide, r * wide), (*(s * (1 - b) + e * b), r * wide, r * wide)], "Cloth", c, 22, 2, [B["upperarm_l"], B["upperarm_l"]]))
     return out
 
 
-def lock(points, r, color, flat=0.6, mat="Hair"):
-    """One tapered strand of hair."""
-    n = len(points)
-    rad = [r * (0.55 + 0.45 * math.sin(math.pi * min(1, 0.25 + i / (n - 1) * 0.6))) if i < n - 1 else 0.15 for i in range(n)]
-    return loft([(*p, a, a * flat) for p, a in zip(points, rad)], mat, color, 9, 4)
+# ------------------------------------------------------------------ head
+def head(name, skin):
+    """Round head with full cheeks; the face is painted by paint.ps1 and projected from the front."""
+    skull = ellipsoid(0, 0, 0, *RADII, f"Face{name}", WHITE, 56, 40)
+    for v in skull.v:
+        d = -v[2] / RADII[2]
+        if d > 0:
+            v[0] *= 1 + 0.05 * math.sin(math.pi * min(1, d * 1.5)) - 0.30 * d ** 4
+            v[1] += 1.2 * d * d
+            v[2] *= 1 - 0.05 * d
+        if v[1] > 0:        # flatter front, so the big eyes do not wrap around the sides
+            v[1] *= 1 - 0.07 * math.exp(-(v[0] / 11) ** 2 - ((v[2] + 1.5) / 9) ** 2)
+            v[1] += 0.55 * math.exp(-(v[0] / 1.5) ** 2 - ((v[2] + 6.7) / 1.3) ** 2)
+    skull.uv = [(0.5 + (v[0] / 38 if v[1] > -1 else math.copysign(0.495, v[0])), 0.5 - v[2] / 38) for v in skull.v]
+    skull.ao = False
+    ears = [ellipsoid(s * 16.9, -0.6, -4.0, 1.7, 2.9, 3.6, "Skin", shade(skin, 0.95), 16, 10) for s in (-1, 1)]
+    return [skull] + ears
 
 
 def around(angle, height, lift=1.0):
-    """Point just outside the head: angle 0 = front, 90 = character's left, height -1..1."""
+    """Point on the head: angle 0 = front, 90 = character's left, height -1..1."""
     a, h = math.radians(angle), max(-1, min(1, height))
-    r = math.sqrt(1 - h * h) + 0.0
-    return HEAD + (RADII[0] * lift * r * math.sin(a), RADII[1] * lift * r * math.cos(a), RADII[2] * lift * h)
+    r = math.sqrt(1 - h * h)
+    return np.array((RADII[0] * lift * r * math.sin(a), RADII[1] * lift * r * math.cos(a), RADII[2] * lift * h))
 
 
-def cap(color, limit, grow=1.06, wobble=0.0):
-    """Hair shell: keeps the part of a slightly larger head where z > limit(angle)."""
-    p = ellipsoid(*HEAD, *(RADII * grow), "Hair", color, 40, 30)
-    keep = []
+def cap(color, limit, grow=1.07):
+    """Hair shell: the part of a slightly larger head above limit(angle), with a clean edge."""
+    p = ellipsoid(0, 0, 0, *(RADII * grow), "Hair", color, 56, 40)
 
-    def above(v):
-        d = v - HEAD
-        return d[2] / (RADII[2] * grow) - max(-0.60, limit(math.degrees(math.atan2(d[0], d[1]))))
+    def edge(v):
+        return limit(abs(math.degrees(math.atan2(v[0], v[1]))))
 
-    for f in p.f:
-        if any(above(p.v[i]) > 0 for i in f):
-            keep.append(f)
-    # slide the lowest points up to the hairline, so the edge is a clean curve instead of steps
+    keep = [f for f in p.f if any(p.v[i][2] / (RADII[2] * grow) > edge(p.v[i]) for i in f)]
     for i in {i for f in keep for i in f}:
-        x, y, z = p.v[i] - HEAD
-        if above(p.v[i]) < 0:
-            h = max(-0.98, min(0.98, max(-0.60, limit(math.degrees(math.atan2(x, y))))))
+        x, y, z = p.v[i]
+        h = max(-0.98, min(0.98, edge(p.v[i])))
+        if z / (RADII[2] * grow) < h:
             k = math.sqrt(1 - h * h) / max(1e-6, math.hypot(x / RADII[0], y / RADII[1]) / grow)
-            p.v[i] = HEAD + (x * k, y * k, h * RADII[2] * grow)
+            p.v[i] = (x * k, y * k, h * RADII[2] * grow)
     p.f = keep
-    rng = random.Random(5)
-    return p.paint(lambda v, c: np.array(c) * (0.85 + 0.25 * math.sin(14 * math.atan2(v[0], v[1] + 0.01))))
+    return p
 
 
-def glasses(rx, rz, color, square=False, z=-2.8):
-    parts = []
-    for s in (-1, 1):
-        pts = []
-        for k in range(25):
-            a = 2 * math.pi * k / 24
-            c, q = math.cos(a), math.sin(a)
-            if square:
-                c, q = math.copysign(abs(c) ** 0.5, c), math.copysign(abs(q) ** 0.5, q)
-            x = s * 6.4 + rx * c
-            pts.append((x, HEAD[1] + 17.8 - 0.022 * x * x, HEAD[2] + z + rz * q))
-        parts.append(tube(pts, 0.42, "Gloss", color, 8, 1))
-        parts.append(tube([(s * (6.4 + rx), HEAD[1] + 14.6, HEAD[2] + z + 1), (s * 16.6, HEAD[1] + 6, HEAD[2] + z + 1.5), (s * 17.0, HEAD[1] - 3, HEAD[2] + z)], 0.4, "Gloss", color, 6, 3))
-    parts.append(tube([(-6.4 + rx, HEAD[1] + 17.6, HEAD[2] + z + 0.8), (0, HEAD[1] + 18.2, HEAD[2] + z + 1.5), (6.4 - rx, HEAD[1] + 17.6, HEAD[2] + z + 0.8)], 0.42, "Gloss", color, 6, 2))
-    return rigid(parts)
-
-def shirt_front(tie, z0=112, y=11.4, collar=(0.80, 0.77, 0.70), tie_mat="Cloth"):
-    parts = []
-    knot = extrude([(-1.9, 1.6), (1.9, 1.6), (1.2, -2), (-1.2, -2)], 2.2, tie_mat, tie, "y").move(0, 9.6, 147.4)
-    blade = loft([(0, 10.0, 146, 1.2, 0.6), (0, 11.4, 138, 2.0, 0.6), (0, 11.9, 128, 2.6, 0.6), (0, y, z0 + 4, 3.0, 0.6), (0, y, z0, 0.3, 0.3)], tie_mat, tie, 10, 3, up=(0, 1, 0))
-    parts += [knot, blade]
-    for s in (-1, 1):
-        c = extrude([(0, 0), (5.6, 2.2), (6.8, -2.2), (2.6, -5.2)], 1.0, "Cloth", collar, "y")
-        c.scale(x=s).rot("z", -24 * s).rot("x", 22).move(s * 0.6, 8.8, 150.8)
-        parts.append(c)
-    ring = loft([(0, -1.6, 146.5, 8.2, 8.2), (0, -0.8, 151.5, 6.9, 7.0), (0, -0.4, 154.4, 6.3, 6.4)], "Cloth", collar, 20, 2, up=(0, 1, 0))
-    parts.append(ring)
-    for p in parts:
-        p.w = [spine(v[2]) for v in p.v]
-    return parts
+def petal(points, r, color, flat=0.42, full=0.45):
+    """Big smooth lock of hair that lies flat on the head and ends in a soft point. full = where it is widest."""
+    n = len(points)
+    middle = np.array(points[n // 2], dtype=float)
+    up = middle / np.linalg.norm(middle)
+    rad = []
+    for i in range(n):
+        t = i / (n - 1)
+        rad.append(max(0.12, (0.55 + 0.45 * t / full) if t < full else math.cos(math.pi / 2 * (t - full) / (1 - full)) ** 0.75) * r)
+    return loft([(*p, a, max(0.3, a * flat)) for p, a in zip(points, rad)], "Hair", color, 14, 5, up=up)
 
 
-BODY = [(90, 1.5, 12.5, 10), (97, 1.8, 13.2, 10.2), (106, 2.2, 12.2, 9.6), (116, 2.0, 13.2, 10), (128, 1.4, 15.2, 10.8), (138, 0.2, 16.4, 10.4), (145, -1.2, 14.2, 9.2), (149, -1.6, 9, 7.4), (151, -1.6, 6, 6)]
+def sweep(a0, h0, a1, h1, r, color, lift=1.10, bulge=1.17, tip=1.12, **kw):
+    """Petal that follows the head from (a0, h0) to (a1, h1)."""
+    pts = []
+    for t, l in ((0, lift), (0.33, bulge), (0.66, bulge), (1, tip)):
+        pts.append(around(a0 + (a1 - a0) * t, h0 + (h1 - h0) * t, l))
+    return petal(pts, r, color, **kw)
 
 
-def grown(k, rows=BODY):
-    return [(z, y, rx * k, ry * k) for z, y, rx, ry in rows]
-
-
-def attach(parts, fn=None):
-    out = list(_flat(parts))
-    for p in out:
-        p.w = [(fn or (lambda v: spine(v[2])))(v) for v in p.v]
-    return out
-
-
-def hair_shine(parts):
-    """The light ring anime hair has."""
+def shine(parts):
+    """The light band anime hair has."""
     for p in _flat(parts):
         if p.mat == "Hair":
-            p.paint(lambda v, c: np.array(c) + (np.array((1.0, 0.92, 0.85)) - c) * 0.22 * math.exp(-((v[2] - HEAD[2] - 8.5 - 1.2 * math.sin(v[0] * 1.1)) / 1.5) ** 2))
+            p.paint(lambda v, c: np.array(c) + (np.array((1.0, 0.90, 0.82)) - c) * 0.20 * math.exp(-((v[2] - 8.6 - 1.1 * math.sin(v[0] * 0.8)) / 1.5) ** 2))
     return parts
+
+
+def glasses(rx, rz, color, square=False, x0=7.2, z=-2.7):
+    parts = []
+
+    def front(x, h):
+        return RADII[1] * math.sqrt(max(0.05, 1 - (x / RADII[0]) ** 2 - (h / RADII[2]) ** 2)) + 1.6
+
+    for s in (-1, 1):
+        ring = []
+        for k in range(33):
+            a = 2 * math.pi * k / 32
+            c, q = math.cos(a), math.sin(a)
+            if square:
+                c, q = math.copysign(abs(c) ** 0.45, c), math.copysign(abs(q) ** 0.45, q)
+            x, h = s * x0 + rx * c, z + rz * q
+            ring.append((x, max(front(x, h), 8.8), h))
+        parts.append(tube(ring, 0.5, "Gloss", color, 8, 1))
+        parts.append(tube([(s * (x0 + rx), front(x0 + rx, z), z + 1), (s * 17.0, 5, z + 1.5), (s * 17.9, -1, z + 1)], 0.45, "Gloss", color, 8, 3))
+    parts.append(tube([(-x0 + rx, front(x0 - rx, z), z + 0.8), (0, front(0, z) + 0.2, z + 1.4), (x0 - rx, front(x0 - rx, z), z + 0.8)], 0.5, "Gloss", color, 8, 3))
+    return parts
+
+
+def on_neck(parts):
+    out = rigid(parts)
+    for p in out:
+        p.v = p.v * HEAD_SCALE + HEAD_CENTER
+    return out
 
 
 def save_figure(name, parts):
-    """Sets the head to anime proportions, then wraps everything in a thin dark outline."""
     parts = list(_flat(parts))
-    for p in parts:
-        if all(w == {"head": 1.0} for w in p.w):
-            p.v = (p.v - (0, 1, 163)) * 0.94 + (0, 1.2, 155.0)
-    save(name, parts + [outline(p, 0.16 if p.mat.startswith("Face") or p.mat == "Hair" else 0.22) for p in parts if p.mat != "Gloss"], ao=0.30, ao_distance=8, folder="Characters")
+    save(name, parts + [outline(p, 0.34, (0.075, 0.045, 0.055)) for p in parts if p.mat != "Gloss"], ao=0.28, ao_distance=9, folder="Characters")
 
 
 # ------------------------------------------------------------------ cast
-STEEL = (0.75, 0.77, 0.80)
-WHITE_SHIRT = (0.86, 0.88, 0.92)
-NAVY = (0.07, 0.12, 0.27)
-
-
-def belt(z=103.5):
-    return attach([loft([(0, 2.1, z - 1.6, 13.0, 10.6), (0, 2.1, z + 1.6, 12.9, 10.5)], "Leather", (0.06, 0.04, 0.035), 28, 1, up=(0, 1, 0)), box(0, 12.6, z, 4.6, 1.2, 3.6, "Brass", STEEL, 0.5)])
-
-
-def shirt(color, slim=0.98):
-    """Tucked-in shirt with a button strip and a chest pocket."""
-    parts = [torso(grown(slim, BODY[2:]), "Cloth", color)]
-    pocket = [box(7.2, 12.0, 131, 6.2, 0.7, 6.6, "Cloth", shade(color, 0.93), 0.3), box(7.2, 12.3, 134.2, 6.4, 0.7, 1.4, "Cloth", color, 0.3)]
-    return parts + attach(pocket)
-
-
-def armband(color, stripe):
-    U, s, e = B["upperarm_l"], np.array(SHOULDER), np.array(ELBOW)
-    out = []
-    for a, b, r, c in ((0.62, 0.34, 6.5, color), (0.51, 0.45, 6.65, stripe)):
-        out.append(loft([(*(s * a + e * (1 - a)), r, r), (*(s * b + e * (1 - b)), r - 0.2, r - 0.2)], "Cloth", c, 18, 2, [U, U]))
-    return out
-
-
 def teacher():
-    """Discipline teacher: navy blazer, tie, rectangular glasses, red armband."""
-    skin, black, coat, red = linear((236, 198, 168)), (0.030, 0.026, 0.034), (0.085, 0.13, 0.25), (0.55, 0.045, 0.05)
-    parts = [head("Teacher", skin), neck(skin)] + glasses(4.9, 3.4, (0.03, 0.03, 0.04), square=True)
-    hair = [cap(black, lambda a: 0.60 if abs(a) < 50 else 0.52 - 1.7 * (abs(a) - 55) / 125, 1.05)]
-    for k in range(9):      # combed over from a side parting
-        hair.append(lock([around(38, 0.80 + 0.02 * k, 1.05), around(10 - k * 6, 0.86, 1.10), around(-40 - k * 7, 0.70, 1.08), around(-75 - k * 8, 0.42, 1.06)], 3.6, shade(black, 1.0 + 0.5 * (k % 2)), 0.55))
+    """Discipline teacher: navy blazer, red tie, rectangular glasses, red armband."""
+    skin, black, coat, red = linear((240, 204, 176)), (0.052, 0.050, 0.075), (0.10, 0.19, 0.46), (0.58, 0.045, 0.05)
+    hair = [cap(black, lambda a: 0.58 if a < 40 else 0.58 - 0.88 * min(1, (a - 40) / 60) - 0.62 * max(0, min(1, (a - 88) / 20)), 1.06)]
+    for k, (a1, h1, r) in enumerate(((-28, 0.66, 5.2), (-54, 0.50, 5.6), (-80, 0.24, 5.4))):       # combed over from a parting
+        hair.append(sweep(34, 0.80 + 0.05 * k, a1, h1, r, shade(black, 1 + 0.35 * (k % 2)), lift=1.08, bulge=1.20))
+    hair.append(sweep(36, 0.82, 78, 0.22, 4.6, shade(black, 1.2), bulge=1.13))
+    parts = on_neck([head("Teacher", skin), shine(hair), glasses(5.0, 3.9, (0.035, 0.035, 0.05), square=True)]) + neck(skin)
+    blazer = Body([(33, 1.0, 14.2, 12.0), (38, 1.0, 14.2, 11.9), (46, 1.2, 13.4, 11.3), (54, 1.2, 12.6, 10.7), (62, 0.9, 12.5, 10.5), (69, 0.4, 11.7, 9.7), (74, 0.0, 9.0, 7.9), (77, 0.0, 6.6, 6.4)])
+    shirt = (0.62, 0.76, 0.92)
+    parts += blazer.loft("Cloth", coat)
+    parts += blazer.panel([(77, -4.0, 4.0), (72, -4.8, 4.8), (62, -2.6, 2.6), (54, -0.2, 0.2)], "Cloth", shirt, 0.5)
+    parts += collar(shade(shirt, 1.08), blazer, 1.5) + tie(red, blazer, 55.5, 1.3)
     for s in (-1, 1):
-        for k in range(3):  # greying temples
-            hair.append(lock([around(s * (70 + k * 9), 0.45, 1.02), around(s * (76 + k * 9), 0.18, 1.03), around(s * (80 + k * 9), -0.05, 1.01)], 1.5, (0.34, 0.34, 0.37), 0.5))
-    parts += rigid(hair_shine(hair))
-    parts += shirt((0.62, 0.74, 0.88), 0.94) + shirt_front(red, 106, 11.6, collar=(0.66, 0.78, 0.92))
-    parts.append(torso([(90, 1.5, 12.4, 10), (97, 1.8, 12.8, 10.2), (105, 2.2, 12.0, 9.7)], "Cloth", (0.17, 0.17, 0.20)))
-    parts += belt()
-    chest = [(150, 7.5, 7.5, -1.6), (146, 14.0, 10.2, -1.2), (138, 17.6, 12.2, 0), (126, 16.8, 12.6, 1.2), (112, 14.8, 12.0, 2), (102, 15.0, 12.4, 2)]
-    parts += attach(cape(chest, 26, 334, "Cloth", coat, 44, lining=(0.16, 0.20, 0.30)))
-    parts += attach(cape([(103, 15.0, 12.4, 2), (94, 16.4, 13.6, 1.8), (82, 17.6, 14.8, 1.5)], 24, 336, "Cloth", coat, 48, lining=(0.16, 0.20, 0.30)), lambda v: skirt_weights(v, 100, 50))
-    for s in (-1, 1):
-        lapel = extrude([(2.0, 147.6), (6.6, 150.6), (11.6, 141.5), (8.6, 139.6), (10.2, 136.6), (5.8, 113.5)], 1.2, "Cloth", shade(coat, 1.5), "y")
-        lapel.v[:, 0] *= s
-        if s < 0:
-            lapel.f = [f[::-1] for f in lapel.f]
-        lapel.v[:, 1] += 12.7 - 0.028 * lapel.v[:, 0] ** 2 - np.maximum(0, lapel.v[:, 2] - 138) * 0.32
-        parts += attach(lapel)
-        parts += attach([box(s * 11.4, 13.0, 96, 7.6, 1.2, 1.8, "Cloth", shade(coat, 1.5), 0.4)])
-    parts += attach([box(-9.6, 12.7, 131, 7, 0.8, 3.0, "Gloss", (0.88, 0.80, 0.42), 0.4)])       # name plate
-    # staff card on a lanyard
-    parts += attach(tube([(-6.6, 4.6, 152), (-4.4, 12.0, 141), (0, 13.6, 126), (4.4, 12.0, 141), (6.6, 4.6, 152)], 0.45, "Cloth", (0.10, 0.36, 0.70), 6, 4))
-    parts += attach([box(0, 13.8, 120, 7, 0.6, 10, "Paper", (0.92, 0.94, 0.96), 0.4), box(0, 14.2, 122.4, 5, 0.3, 3, "Ink", (0.12, 0.40, 0.72), 0.1)])
-    parts += both([arm(coat, skin, coat, loose=1.08), leg((0.17, 0.17, 0.20), (0.035, 0.028, 0.026), radius=0.94)])
-    parts += armband(red, (0.92, 0.76, 0.20))
+        rows = [(75.5, 4.6, 7.0), (71, 4.6, 9.2), (67.5, 4.0, 9.0), (66.5, 3.7, 7.6), (60, 1.9, 5.2), (53, -0.2, 0.9)]
+        parts += blazer.panel([(z, min(s * a, s * b), max(s * a, s * b)) for z, a, b in rows], "Cloth", shade(coat, 1.75), 1.0)
+        parts += blazer.panel([(45, *sorted((s * 5.6, s * 10.8))), (42.8, *sorted((s * 5.6, s * 10.8)))], "Cloth", shade(coat, 1.75), 0.7)
+    parts += blazer.panel([(53, -0.3, 0.3), (34, -0.3, 0.3)], "Cloth", shade(coat, 0.45), 0.25, cols=2)
+    parts += attach([ellipsoid(1.7, blazer.surface(1.7, z) + 0.5, z, 1.1, 0.6, 1.1, "Brass", (0.90, 0.74, 0.34), 12, 8) for z in (50, 44)], hem)
+    parts += blazer.panel([(64.5, -9.6, -5.4), (62.6, -9.6, -5.4)], "Gloss", (0.92, 0.82, 0.40), 0.8)
+    parts += both([arm(coat, skin, shirt, wide=1.04), leg((0.22, 0.24, 0.31), BLACK, (0.02, 0.02, 0.025))])
+    parts += armband(red, (0.95, 0.76, 0.20), 1.04)
     save_figure("SKM_Teacher", parts)
 
 
 def scholar():
-    """Bookish boy: white shirt, navy tie and trousers, round glasses, blue backpack."""
-    skin, brown = linear((252, 226, 206)), (0.10, 0.055, 0.035)
-    parts = [head("Scholar", skin), neck(skin)] + glasses(4.9, 4.9, (0.05, 0.05, 0.07))
-    rng = random.Random(2)
-    hair = [cap(brown, lambda a: 0.46 if abs(a) < 50 else 0.46 - (abs(a) - 50) / 130 * 0.95, 1.08)]
-    for k in range(11):     # fringe
-        a = -58 + k * 11.6
-        hair.append(lock([around(a * 0.5, 0.93, 1.08), around(a, 0.66, 1.16), around(a + rng.uniform(-6, 6), 0.30 + rng.uniform(-0.06, 0.08), 1.09)], 3.7, shade(brown, rng.uniform(0.85, 1.3)), 0.55))
-    for k in range(16):     # untidy sides and back
-        a = 66 + k * 15.2
-        hair.append(lock([around(a, 0.72, 1.06), around(a, 0.25, 1.17), around(a + rng.uniform(-10, 10), -0.20 - 0.16 * (100 < a < 260), 1.13)], 4.2, shade(brown, rng.uniform(0.85, 1.3)), 0.6))
-    for a, h in ((20, 1.36), (-60, 1.30)):
-        hair.append(lock([around(a, 0.95, 1.05), around(a, 0.97, 1.2), around(a + 40, 0.86, h)], 1.8, brown))
-    parts += rigid(hair_shine(hair))
-    parts += shirt(WHITE_SHIRT) + shirt_front(NAVY, 114, 12.0, collar=(0.92, 0.94, 0.97))
-    parts.append(torso([(90, 1.5, 12.4, 10), (97, 1.8, 13, 10.2), (105, 2.2, 12.2, 9.7)], "Cloth", NAVY))
-    parts += belt()
-    blue, dark = (0.075, 0.27, 0.62), (0.05, 0.17, 0.42)
-    bag = [box(0, -17.5, 124, 27, 13, 36, "Cloth", blue, 4), box(0, -25, 117, 21, 5, 17, "Cloth", dark, 2), box(0, -24.6, 134, 17, 2, 2, "Brass", STEEL, 0.5),
-           tube([(-4, -14, 142), (0, -14, 147), (4, -14, 142)], 0.8, "Cloth", dark, 8, 4), box(0, -27.8, 118, 5, 0.6, 5, "Paper", (0.98, 0.80, 0.25), 0.5)]
+    """Bookish boy: white shirt, navy tie, round glasses, blue backpack."""
+    skin, brown = linear((255, 229, 210)), (0.30, 0.135, 0.062)
+    hair = [cap(brown, lambda a: 0.50 if a < 48 else 0.50 - 1.0 * min(1, (a - 48) / 80), 1.08)]
+    for k, a in enumerate((100, 128, 156, 180, 204, 232, 260)):
+        hair.append(sweep(a, 0.55, a, -0.62, 6.2, shade(brown, 1 + 0.18 * (k % 2)), tip=1.08))
     for s in (-1, 1):
-        bag.append(loft([(*p, 0.7, 2.1) for p in ((s * 10, -11, 141), (s * 10.4, -2, 149), (s * 10.4, 8, 143), (s * 11, 11.6, 130), (s * 13.6, 7, 116), (s * 11.5, -11, 110))], "Cloth", dark, 8, 4, up=(1, 0, 0)))
+        hair.append(sweep(s * 60, 0.62, s * 76, -0.22, 4.8, shade(brown, 1.12)))
+    for k, (a0, a1, h1) in enumerate(((-34, -50, 0.20), (-16, -26, 0.16), (4, -2, 0.22), (20, 24, 0.14), (36, 50, 0.20))):
+        hair.append(sweep(a0, 0.90, a1, h1, 5.4, shade(brown, 1.0 + 0.22 * (k % 2)), bulge=1.19, tip=1.12))
+    hair.append(petal([around(10, 0.96, 1.05), around(20, 0.98, 1.22), around(70, 0.93, 1.40)], 2.0, brown))
+    parts = on_neck([head("Scholar", skin), shine(hair), glasses(5.4, 5.6, (0.06, 0.05, 0.07))]) + neck(skin)
+    parts += TORSO.loft("Cloth", SHIRT)
+    parts += TORSO.grown(1.04, high=48).loft("Cloth", NAVY)
+    parts += attach(loft([(0, 1.2, 47.2, 13.0, 10.7), (0, 1.2, 50.0, 12.7, 10.5)], "Leather", (0.09, 0.05, 0.035), 32, 1, up=(0, 1, 0)))
+    parts += TORSO.panel([(50.2, -1.8, 1.8), (47, -1.8, 1.8)], "Brass", (0.90, 0.80, 0.45), 1.3, cols=4)
+    parts += collar((0.95, 0.96, 0.99)) + tie(NAVY)
+    parts += TORSO.panel([(64, 4.0, 8.6), (59, 4.0, 8.6), (58, 4.6, 8.0)], "Cloth", shade(SHIRT, 0.90), 0.4)
+    blue, dark, yellow = (0.07, 0.30, 0.70), (0.045, 0.19, 0.47), (1.0, 0.72, 0.16)
+    bag = [ellipsoid(0, -14.6, 59, 13.0, 7.6, 14.0, "Cloth", blue, 28, 18), ellipsoid(0, -19.0, 53, 9.4, 4.8, 7.0, "Cloth", dark, 24, 14), ellipsoid(0, -23.6, 54, 1.7, 0.7, 1.7, "Brass", yellow, 12, 8),
+           tube([(-3, -12, 72), (0, -12.5, 75.5), (3, -12, 72)], 0.9, "Cloth", dark, 10, 5)]
+    bag[0].v[:, 2] = np.where(bag[0].v[:, 2] < 59, 59 + (bag[0].v[:, 2] - 59) * 0.92, bag[0].v[:, 2])
     parts += attach(bag, lambda v: B["spine_04"])
-    parts += both([arm(WHITE_SHIRT, skin, WHITE_SHIRT, loose=1.05, short=True), leg(NAVY, (0.05, 0.045, 0.05), radius=0.92, sole=(0.12, 0.11, 0.11))])
+    for s in (-1, 1):
+        path = [(s * 7.6, -8.5, 72), (s * 7.4, 0, 76.4), (s * 7.6, TORSO.surface(7.6, 69) + 0.6, 69), (s * 8.4, TORSO.surface(8.4, 61) + 0.6, 61), (s * 11.4, 2.5, 53), (s * 9.5, -9, 50)]
+        parts += attach(loft([(*p, 0.8, 1.7) for p in path], "Cloth", dark, 10, 5, up=(1, 0, 0)))
+    parts += both([arm(SHIRT, skin, short=True), leg(NAVY, (0.10, 0.055, 0.04), (0.04, 0.03, 0.03))])
     save_figure("SKM_Scholar", parts)
 
 
 def athlete():
-    """Sporty boy: blue and white school tracksuit, whistle, bright trainers."""
-    skin, hair_c, blue, white = linear((240, 199, 166)), (0.060, 0.034, 0.024), (0.045, 0.24, 0.58), (0.90, 0.92, 0.95)
-    parts = [head("Athlete", skin), neck(skin)]
-    rng = random.Random(9)
-    hair = [cap(hair_c, lambda a: 0.44 if abs(a) < 60 else 0.44 - (abs(a) - 60) / 120 * 1.5, 1.06)]
-    for ring, (h0, h1, lift, count) in enumerate(((0.30, 0.60, 1.20, 15), (0.62, 0.86, 1.28, 12), (0.86, 1.0, 1.34, 7))):
+    """Sporty boy: spiky hair with a headband, blue and white tracksuit, whistle."""
+    skin, hair_c, blue, white, orange = linear((246, 205, 172)), (0.21, 0.085, 0.040), (0.035, 0.25, 0.66), (0.92, 0.94, 0.97), (1.0, 0.45, 0.05)
+    hair = [cap(hair_c, lambda a: 0.52 if a < 50 else 0.52 - 0.95 * min(1, (a - 50) / 75) - 0.48 * max(0, min(1, (a - 90) / 22)), 1.06)]
+    for k in range(9):      # sides and back, short
+        a = 90 + k * 22.5
+        hair.append(sweep(a, 0.50, a + 4, -0.38, 5.2, shade(hair_c, 1 + 0.25 * (k % 2)), bulge=1.13, tip=1.10))
+    for ring, (h, count, up, r) in enumerate(((0.62, 11, 1.40, 4.8), (0.86, 7, 1.46, 4.8))):       # spikes
         for k in range(count):
-            a = 360 * k / count + ring * 17
-            if ring == 0 and abs((a + 180) % 360 - 180) < 60:
-                continue        # keep the forehead free
-            turn = rng.uniform(10, 26)
-            hair.append(lock([around(a, h0, 0.98), around(a + turn * 0.4, (h0 + h1) / 2, 1.13), around(a + turn, h0 + 0.04, lift + rng.uniform(-0.04, 0.06))], 4.6, shade(hair_c, rng.uniform(0.85, 1.4)), 0.5))
-    for k in range(8):      # short fringe swept to one side
-        a = -50 + k * 13
-        hair.append(lock([around(a * 0.7, 0.82, 1.06), around(a + 5, 0.62, 1.15), around(a + 18, 0.33 + 0.07 * (k % 2), 1.12)], 3.6, shade(hair_c, rng.uniform(0.9, 1.3)), 0.6))
-    parts += rigid(hair_shine(hair))
-    parts.append(torso(grown(1.06, BODY[3:]), "Cloth", blue, power=0.9))
-    parts.append(torso(grown(1.07, [(90, 1.5, 12.7, 10.1), (98, 1.8, 13.1, 10.2), (108, 2.1, 12.4, 9.8), (117, 2.0, 13.2, 10.0)]), "Cloth", blue, power=0.9))
-    parts += attach([loft([(0, 1.9, 116.4, 15.4, 11.9), (0, 1.9, 120.0, 15.6, 12.0)], "Cloth", white, 26, 1, up=(0, 1, 0)), loft([(0, 1.6, 90.6, 14.0, 11.2), (0, 1.6, 94, 14.2, 11.4)], "Cloth", blue, 26, 1, up=(0, 1, 0))])
-    parts += attach([box(0, 12.5 + (0.6 if z > 118 else 0), z, 0.9, 1.0, 10.4, "Gloss", (0.8, 0.82, 0.86), 0.2) for z in (100, 110, 120, 130)])
-    parts += attach(loft([(0, -1.2, 147.6, 8.6, 8.4), (0, -0.9, 151, 7.8, 7.7), (0, -0.4, 154, 7.4, 7.4)], "Cloth", white, 22, 2, up=(0, 1, 0)))
-    parts += attach(tube([(-6.5, 4.6, 152), (-4, 11.8, 142), (0, 14.0, 131), (4, 11.8, 142), (6.5, 4.6, 152)], 0.4, "Cloth", (0.95, 0.60, 0.08), 6, 4))
-    parts += attach([lathe([(2.0, -1.0), (2.2, 0), (2.0, 1.0)], "Gloss", (0.95, 0.70, 0.12), 14).rot("x", 90).move(0, 14.6, 129), box(2.2, 14.6, 130.2, 3.4, 1.6, 1.5, "Gloss", (0.95, 0.70, 0.12), 0.4)])
-    s, e, w = np.array(SHOULDER), np.array(ELBOW), np.array(WRIST)
-    U, F, T, C = B["upperarm_l"], B["lowerarm_l"], B["thigh_l"], B["calf_l"]
-    out = np.array((0.72, 0.0, 0.69)) * 5.2
-    stripe = loft([(*(s + out * 1.10), 0.4, 1.5), (*((s + e) / 2 + out * 0.95), 0.4, 1.5), (*(e + out * 0.87), 0.4, 1.5), (*((e + w) / 2 + out * 0.83), 0.4, 1.5), (*(w * 0.93 + e * 0.07 + out * 0.83), 0.4, 1.5)],
-                  "Cloth", white, 6, 4, [blend(U, B["clavicle_l"], 0.25), U, blend(U, F, 0.5), F, F], up=(0, 1, 0))
-    legs = leg(blue, (0.92, 0.93, 0.95), radius=0.98, sole=(0.95, 0.45, 0.06))
-    legs.append(loft([(17.4, 2.2, 88, 0.5, 1.5), (17.7, 2.6, 68, 0.5, 1.5), (18.0, 2.7, 50, 0.5, 1.5), (18.4, 1, 28, 0.5, 1.5), (19.0, -0.4, 13, 0.5, 1.5)], "Cloth", white, 6, 4,
-                     [blend(B["pelvis"], T, 0.85), T, blend(T, C, 0.5), C, C], up=(0, 1, 0)))
-    parts += both([arm(blue, skin, white, loose=1.08), stripe, legs])
+            a = 360 * k / count + 16 * ring
+            hair.append(petal([around(a, h - 0.10, 1.0), around(a + 5, h + 0.02, 1.16), around(a + 16, min(0.98, h + 0.10), up)], r, shade(hair_c, 1 + 0.30 * (k % 2)), flat=0.6, full=0.35))
+    hair.append(petal([around(0, 1.0, 0.95), around(0, 0.99, 1.2), around(40, 0.97, 1.5)], 5.0, hair_c, flat=0.7, full=0.3))
+    band = [(*around(a, 0.40, 1.095), 2.1, 0.7) for a in range(0, 361, 15)]
+    rim = []
+    for p in band[:-1]:
+        rim.append(p)
+    band = lathe([(1.075, 0.27), (1.115, 0.31), (1.115, 0.50), (1.06, 0.54)], "Cloth", orange, 48, 60)
+    for v in band.v:
+        k = math.sqrt(1 - min(0.9, abs(v[2])) ** 2)
+        v[:] = (v[0] * RADII[0] * k, v[1] * RADII[1] * k, v[2] * RADII[2])
+    band.f = band.f[:-2]
+    parts = on_neck([head("Athlete", skin), shine(hair), band]) + neck(skin)
+    jacket = Body([(38, 1.0, 12.6, 10.6), (41, 1.0, 13.4, 11.2), (47, 1.2, 13.3, 11.1), (54, 1.2, 12.7, 10.7), (62, 0.9, 12.5, 10.4), (69, 0.4, 11.5, 9.5), (74, 0.0, 9.0, 7.9), (77, 0.0, 6.8, 6.6)])
+    parts += jacket.loft("Cloth", blue)
+    for side in (1, -1):
+        parts += jacket.panel([(68, -10.6, 10.6), (64, -11.6, 11.6)], "Cloth", white, 0.35, side, cols=16)
+    parts += attach(loft([(0, 1.0, 37.6, 13.0, 10.9), (0, 1.0, 40.6, 13.8, 11.5)], "Cloth", white, 32, 1, up=(0, 1, 0)), hem)
+    parts += attach(loft([(0, 0, 74.5, 8.4, 7.9), (0, 0.1, 78, 7.7, 7.4), (0, 0.2, 80.4, 7.4, 7.2)], "Cloth", white, 26, 3, up=(0, 1, 0)))
+    parts += jacket.panel([(76, -0.6, 0.6), (39, -0.6, 0.6)], "Gloss", (0.86, 0.88, 0.92), 0.7, cols=2)
+    cord = [(s * x, jacket.surface(x, z) + 0.9, z) for s, x, z in ((-1, 5.6, 75), (-1, 3.8, 69), (1, 0, 60.5), (1, 3.8, 69), (1, 5.6, 75))]
+    y = jacket.surface(0, 59) + 1.9
+    parts += attach([tube(cord, 0.5, "Cloth", orange, 8, 6), ellipsoid(0, y, 58.6, 2.5, 1.6, 2.5, "Gloss", (1.0, 0.76, 0.12), 18, 12), box(2.7, y, 59.7, 3.4, 1.9, 1.7, "Gloss", (1.0, 0.76, 0.12), 0.5)])
+    parts += both([arm(blue, skin, white, stripe=white, wide=1.05), leg(blue, (0.93, 0.94, 0.96), orange, cuff=white)])
     save_figure("SKM_Athlete", parts)
 
 
 def monitor():
-    """Class monitor: turquoise pinafore over a white blouse, ponytail with a ribbon, monitor's armband."""
-    skin, hair_c, teal, ribbon = linear((254, 231, 217)), (0.070, 0.038, 0.036), (0.055, 0.36, 0.44), (0.90, 0.20, 0.20)
-    parts = [head("Monitor", skin), neck(skin)]
-    hair = [cap(hair_c, lambda a: 0.42 if abs(a) < 48 else 0.42 - (abs(a) - 48) / 132 * 1.15, 1.08)]
-    for k in range(9):      # soft fringe
-        a = -48 + k * 12
-        hair.append(lock([around(a * 0.7, 0.92, 1.08), around(a, 0.68, 1.15), around(a * 1.05 + 4, 0.30 + 0.05 * abs(k - 4) * 0.5, 1.09)], 4.0, shade(hair_c, 1 + 0.35 * (k % 2)), 0.5))
-    for s in (-1, 1):       # strands in front of the ears
-        hair.append(lock([around(s * 58, 0.75, 1.08), around(s * 64, 0.25, 1.17), around(s * 62, -0.40, 1.12), HEAD + (s * 13.5, 8.5, -20)], 2.8, hair_c, 0.55))
-    root = HEAD + (0, -17.5, 9)
-    for k in range(9):      # ponytail
-        a = (k - 4) / 4
-        hair.append(lock([root + (a * 1.5, 1, 1), root + (a * 5, -6, 1 - abs(a)), root + (a * 7.5, -9, -13), root + (a * 6.5, -7, -28), root + (a * 2.5 + 1.5, -4, -42 + abs(a) * 5)], 4.2, shade(hair_c, 1 + 0.3 * (k % 2)), 0.75))
+    """Class monitor: turquoise pinafore, white blouse, big ponytail with a red ribbon, yellow armband."""
+    skin, hair_c, teal, ribbon = linear((255, 234, 221)), (0.27, 0.095, 0.075), (0.045, 0.42, 0.48), (0.92, 0.14, 0.16)
+    hair = [cap(hair_c, lambda a: 0.48 if a < 46 else 0.48 - 1.0 * min(1, (a - 46) / 80), 1.08)]
+    for k, a in enumerate((104, 130, 156, 180, 204, 230, 256)):       # combed up to the ponytail
+        hair.append(sweep(a, -0.50, 180 + (a - 180) * 0.25, 0.52, 5.6, shade(hair_c, 1 + 0.16 * (k % 2)), lift=1.06, bulge=1.13, tip=1.10))
+    for k, (a0, a1, h1) in enumerate(((-40, -48, 0.10), (-22, -30, 0.15), (-7, -10, 0.20), (8, 9, 0.20), (22, 29, 0.15), (40, 47, 0.10))):
+        hair.append(sweep(a0, 0.88, a1, h1, 4.8, shade(hair_c, 1.0 + 0.20 * (k % 2)), bulge=1.18, tip=1.12, full=0.6))
+    for s in (-1, 1):       # long strands in front of the ears
+        hair.append(petal([around(s * 54, 0.66, 1.08), around(s * 66, 0.20, 1.18), around(s * 66, -0.35, 1.17), (s * 15.0, 7.0, -17.5)], 3.6, shade(hair_c, 1.1), full=0.55))
+    root = around(180, 0.60, 1.12)
+    tail = [root, root + (0, -5.5, 2.2), root + (0, -10.5, -4), root + (0.8, -10.5, -15), root + (2.0, -6.5, -25), root + (3.2, -7.5, -31)]
+    hair.append(loft([(*p, r, r * 0.85) for p, r in zip(tail, (2.2, 5.0, 7.2, 6.6, 3.8, 0.2))], "Hair", hair_c, 20, 6, up=(1, 0, 0)))
     for s in (-1, 1):
-        hair.append(ellipsoid(root[0] + s * 4.6, root[1] - 2.0, root[2] + 2.5, 4.6, 1.5, 2.9, "Cloth", ribbon, 14, 8).rot("y", s * 22, about=root))
-        hair.append(loft([(*(root + (s * 1.2, -3, 1)), 0.5, 1.4), (*(root + (s * 4, -9.5, -5)), 0.5, 1.8), (*(root + (s * 5.5, -11, -12)), 0.4, 2.0)], "Cloth", ribbon, 8, 3))
-    hair.append(ellipsoid(*(root + (0, -2.4, 2)), 2.0, 2.0, 2.2, "Cloth", ribbon, 10, 8))
-    parts += rigid(hair_shine(hair))
-    parts.append(torso(grown(0.90, BODY[2:]), "Cloth", WHITE_SHIRT))
-    bodice = grown(0.94, [(98, 1.8, 13.0, 10.4), (106, 2.2, 12.2, 9.9), (116, 2.0, 13.2, 10.4), (128, 1.4, 15.0, 11.2), (134, 0.8, 15.6, 11.2)])
-    parts.append(torso(bodice, "Cloth", teal))
-    for s in (-1, 1):       # shoulder straps
-        parts += attach(loft([(*p, 0.8, 2.6) for p in ((s * 8.2, 11.2, 131), (s * 8.4, 9.6, 141), (s * 8.6, 0, 148.6), (s * 8.4, -10, 141), (s * 8.2, -10.6, 131))], "Cloth", teal, 8, 5, up=(1, 0, 0)))
-    parts += shirt_front(ribbon, 132, 11.6, collar=(0.93, 0.95, 0.98))
-    parts += attach([box(-7.4, 11.4, 127, 5.4, 0.7, 2.2, "Gloss", (0.95, 0.95, 0.97), 0.3), loft([(0, 2.1, 101.4, 12.6, 10.4), (0, 2.1, 104.6, 12.4, 10.3)], "Cloth", shade(teal, 0.75), 28, 1, up=(0, 1, 0))])
-    skirt = cape([(103, 12.4, 10.2, 2), (94, 14.8, 12.4, 1.8), (76, 18.6, 16.6, 1.6), (56, 21.6, 19.6, 1.4)], 0, 360, "Cloth", teal, 96, 0.045, 20)
-    skirt[0].paint(lambda v, c: np.array(c) * (1.18 if int(math.degrees(math.atan2(v[0], v[1])) // 9) % 2 else 1.0))
-    parts += attach(skirt, lambda v: skirt_weights(v, 100, 54))
-    parts += both([arm(WHITE_SHIRT, skin, WHITE_SHIRT, loose=0.98, short=True), leg(shade(teal, 0.6), (0.05, 0.045, 0.05), sock=(0.92, 0.93, 0.95), bare=skin, radius=0.68, sole=(0.12, 0.11, 0.11))])
-    parts += armband((0.92, 0.70, 0.10), ribbon)
+        hair.append(loft([(*(p + (s * w, 0, 0)), r, r * 0.8) for p, w, r in zip(tail[1:5], (1.5, 4.4, 5.0, 4.0), (2.4, 3.8, 3.4, 0.2))], "Hair", shade(hair_c, 1.2), 14, 6, up=(1, 0, 0)))
+    bow = root + (0, -2.4, 2.0)
+    for s in (-1, 1):
+        hair.append(ellipsoid(*(bow + (s * 5.6, 0, 1.6)), 5.4, 1.9, 3.6, "Cloth", ribbon, 20, 12).rot("y", -s * 18, about=bow))
+        hair.append(loft([(*(bow + (s * 1.0, -1.0, -1)), 0.8, 1.6), (*(bow + (s * 4.6, -2.6, -6)), 0.8, 2.4), (*(bow + (s * 6.6, -2.0, -11)), 0.6, 2.6)], "Cloth", shade(ribbon, 0.85), 10, 4, up=(0, 1, 0)))
+    hair.append(ellipsoid(*(bow + (0, -0.6, 0)), 2.3, 2.4, 2.4, "Cloth", shade(ribbon, 1.05), 14, 10))
+    parts = on_neck([head("Monitor", skin), shine(hair)]) + neck(skin)
+    parts += TORSO.loft("Cloth", SHIRT)
+    bodice = TORSO.grown(1.055, low=47, high=66)
+    parts += bodice.loft("Cloth", teal)
+    for s in (-1, 1):
+        path = [(s * 6.0, bodice.surface(6, 60) + 0.2, 60), (s * 6.6, TORSO.surface(6.6, 69) + 0.6, 69), (s * 7.2, 0.5, 75.6), (s * 6.6, TORSO.surface(6.6, 69, -1) - 0.6, 69), (s * 6.0, bodice.surface(6, 60, -1) - 0.2, 60)]
+        parts += attach(loft([(*p, 0.8, 2.0) for p in path], "Cloth", teal, 10, 6, up=(1, 0, 0)))
+    parts += collar((0.96, 0.97, 1.0))
+    parts += attach([ellipsoid(s * 2.9, TORSO.surface(2.9, 70.5) + 2.2, 70.6, 2.9, 1.3, 1.9, "Cloth", ribbon, 16, 10).rot("y", -s * 14, about=(0, 0, 70.6)) for s in (-1, 1)] + [ellipsoid(0, TORSO.surface(0, 70.5) + 2.6, 70.6, 1.4, 1.3, 1.4, "Cloth", shade(ribbon, 0.8), 12, 8)])
+    parts += attach(loft([(0, 1.2, 48.6, 13.4, 11.1), (0, 1.2, 51.6, 13.0, 10.8)], "Cloth", shade(teal, 0.6), 32, 1, up=(0, 1, 0)))
+    # pleated skirt: closed underneath, so it never shows a hole
+    seg, rows = 96, spline([(50, 12.7, 10.6, 1.2), (44, 15.6, 13.4, 1.1), (36, 18.6, 16.6, 1.0), (28, 20.2, 18.4, 1.0)], 4)
+    verts, faces = [], []
+    for z, rx, ry, cy in rows:
+        t = (50 - z) / 22
+        for i in range(seg):
+            a = 2 * math.pi * i / seg
+            k = 1 + 0.045 * t * math.sin(a * 16)
+            verts.append((rx * k * math.sin(a), cy + ry * k * math.cos(a), z))
+    n = len(rows)
+    faces = [(j * seg + i, (j + 1) * seg + i, (j + 1) * seg + (i + 1) % seg, j * seg + (i + 1) % seg) for j in range(n - 1) for i in range(seg)]
+    verts += [(v[0] * 0.55, v[1] * 0.55, 40) for v in verts[-seg:]]
+    faces += [((n - 1) * seg + i, n * seg + i, n * seg + (i + 1) % seg, (n - 1) * seg + (i + 1) % seg) for i in range(seg)]
+    skirt = Part(verts, faces, "Cloth", teal, 60)
+    skirt.paint(lambda v, c: np.array(c) * (1.0 + 0.16 * math.sin(math.atan2(v[0], v[1] - 1) * 16)) * (0.5 if v[2] > 39 and math.hypot(v[0], v[1]) < 11.8 else 1))
+    parts += attach(skirt, lambda v: hem(v, 47, 24))
+    parts += both([arm(SHIRT, skin, short=True), leg(teal, (0.10, 0.045, 0.04), (0.04, 0.03, 0.03), sock=(0.94, 0.95, 0.98), skin=skin)])
+    parts += armband((0.98, 0.72, 0.10), ribbon, 1.08)
     save_figure("SKM_Monitor", parts)
 
 
 def held_items():
-    """Pivot = hand_r / hand_l bone. In the reference pose the hand points along -X (right hand) of the bone."""
-    ruler = [box(0, 0, 25, 5, 1.0, 92, "Gloss", (0.86, 0.60, 0.22), 0.4)]
-    for k in range(22):
-        ruler.append(box(1.5 if k % 5 else 1.0, 0.6, -14 + k * 4, 2 if k % 5 else 3, 0.2, 0.35, "Ink", (0.10, 0.06, 0.05), 0.05))
+    """Pivot = hand_r / hand_l bone."""
+    ruler = [box(0, 0, 14, 4.4, 1.1, 54, "Gloss", (0.95, 0.66, 0.24), 0.4)]
+    for k in range(13):
+        ruler.append(box(1.3 if k % 5 else 0.8, 0.62, -9 + k * 4, 1.8 if k % 5 else 2.8, 0.2, 0.45, "Ink", (0.12, 0.07, 0.05), 0.05))
     save("SM_Ruler", ruler, ao=0)
-    blue = (0.05, 0.22, 0.50)
-    book = [box(0, 2.1, 0, 25, 0.9, 33, "Book", blue, 0.4), box(0, -2.1, 0, 25, 0.9, 33, "Book", blue, 0.4), box(-12.2, 0, 0, 0.9, 4.6, 33, "Book", blue, 0.4), box(0.6, 0, 0, 23, 3.4, 31, "Paper", (0.93, 0.92, 0.88), 0.2)]
+    blue = (0.06, 0.26, 0.60)
+    book = [box(0, 1.9, 0, 17, 0.9, 22, "Book", blue, 0.4), box(0, -1.9, 0, 17, 0.9, 22, "Book", blue, 0.4), box(-8.2, 0, 0, 0.9, 4.2, 22, "Book", blue, 0.4), box(0.4, 0, 0, 15.6, 3.1, 20.6, "Paper", (0.95, 0.94, 0.90), 0.2)]
     for s in (-1, 1):
-        book += [box(0, 2.6 * s, 5, 15, 0.4, 9, "Paper", (0.95, 0.95, 0.92), 0.2), box(0, 2.8 * s, 6.6, 11, 0.3, 1.4, "Ink", (0.80, 0.10, 0.10), 0.1), box(0, 2.8 * s, 3.6, 11, 0.3, 0.8, "Ink", (0.2, 0.2, 0.25), 0.1)]
+        book += [box(0, 2.4 * s, 3.4, 10.5, 0.4, 6.4, "Paper", (0.97, 0.97, 0.94), 0.2), box(0, 2.6 * s, 4.4, 7.6, 0.3, 1.2, "Ink", (0.85, 0.12, 0.12), 0.1), box(0, 2.6 * s, 2.2, 7.6, 0.3, 0.7, "Ink", (0.2, 0.2, 0.25), 0.1)]
     save("SM_RecordBook", book, ao=0)
 
-
-from kit import _flat  # noqa: E402
 
 if __name__ == "__main__":
     for build in (teacher, scholar, athlete, monitor, held_items):

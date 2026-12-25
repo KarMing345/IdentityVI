@@ -105,7 +105,7 @@ for name in names:
     high = Vector([max(p[i] for p in points) for i in range(3)])
     center, radius = (low + high) / 2, (high - low).length / 2
     if view.startswith("head"):
-        center, radius, view = Vector((0, 0, 1.74)), 0.27, view[4:]
+        center, radius, view = Vector((0, 0, 1.10)), 0.36, view[4:]
     yaw = math.radians(float(view or 35))
     direction = Vector((math.cos(yaw), math.sin(yaw), 0.35)).normalized()
     camera.location = center + direction * radius * 3.7
