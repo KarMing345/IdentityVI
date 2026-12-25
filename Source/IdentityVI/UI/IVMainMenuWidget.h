@@ -5,12 +5,13 @@
 #include "Online/IVSessionSubsystem.h"
 #include "IVMainMenuWidget.generated.h"
 
+class UBorder;
 class UEditableTextBox;
 class UIVButton;
 class UTextBlock;
 class UVerticalBox;
 
-/** 主菜单：名字、建房、搜索局域网房间、用 IP 加入。 */
+/** 主菜单：名字、建房、搜索局域网房间、用 IP 加入、玩法说明、设置。 */
 UCLASS()
 class UIVMainMenuWidget : public UUserWidget
 {
@@ -20,6 +21,7 @@ public:
 	virtual void NativeOnInitialized() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
 private:
 	UFUNCTION() void HandleSessionEvent(EIVSessionEvent Event, const FString& Detail);
@@ -30,13 +32,19 @@ private:
 	void SetBusy(bool bBusy, const FString& Status);
 	void SetStatus(const FString& Status, bool bProblem);
 	void RebuildRoomList();
+	/** 房间列表里的一行提示。 */
+	void ShowRoomNote(const TCHAR* Icon, const FString& Text);
 
 	UPROPERTY() TObjectPtr<UEditableTextBox> NameInput;
 	UPROPERTY() TObjectPtr<UEditableTextBox> AddressInput;
 	UPROPERTY() TObjectPtr<UVerticalBox> RoomList;
+	UPROPERTY() TObjectPtr<UBorder> StatusBar;
 	UPROPERTY() TObjectPtr<UTextBlock> StatusText;
 	UPROPERTY() TObjectPtr<UIVButton> HostButton;
 	UPROPERTY() TObjectPtr<UIVButton> RefreshButton;
 	UPROPERTY() TObjectPtr<UIVButton> AddressButton;
 	UPROPERTY() TObjectPtr<UIVButton> CancelButton;
+	/** 依次滑入的部分。 */
+	UPROPERTY() TArray<TObjectPtr<UWidget>> Sections;
+	float ShownSeconds = 0.f;
 };

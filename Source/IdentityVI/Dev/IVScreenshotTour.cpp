@@ -8,6 +8,9 @@
 #include "HAL/PlatformMisc.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "UI/IVUIKit.h"
+#include "Components/TextBlock.h"
+#include "UObject/UObjectIterator.h"
 #include "UnrealClient.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogIVTour, Log, All);
@@ -65,6 +68,17 @@ void UIVScreenshotTour::Tick(float DeltaTime)
 		}
 	}
 
+	if (Elapsed == 0.f && Parts.Num() == 2)	// "名称,按钮文字"：先按下那个按钮再拍
+	{
+		for (TObjectIterator<UIVButton> Button; Button; ++Button)
+		{
+			if (Button->GetWorld() == GetWorld() && Button->Label && Button->Label->GetText().ToString() == Parts[1])
+			{
+				Button->OnClicked.Broadcast();
+				break;
+			}
+		}
+	}
 	Elapsed += DeltaTime;
 	// 第一张多等一会儿，让着色器和贴图加载完；之后等雾和抗锯齿稳定
 	const float Settle = Index == 0 ? 8.f : 2.f;

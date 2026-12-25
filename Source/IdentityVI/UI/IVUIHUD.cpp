@@ -2,6 +2,7 @@
 
 #include "Blueprint/UserWidget.h"
 #include "Camera/CameraActor.h"
+#include "Core/IVSettings.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "UI/IVLobbyWidget.h"
@@ -17,6 +18,7 @@ void AIVUIHUD::BeginPlay()
 		Widget->AddToViewport();
 		PlayerOwner->SetInputMode(FInputModeUIOnly());
 		PlayerOwner->SetShowMouseCursor(true);
+		UIVSettings::Get().StartMap(GetWorld(), TEXT("Music"));
 		// 服务器稍后会把没有角色的玩家的镜头重置，所以持续指向场景里的摄像机
 		GetWorldTimerManager().SetTimer(CameraTimer, this, &AIVUIHUD::ShowSceneCamera, 0.25f, true, 0.f);
 	}

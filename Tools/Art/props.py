@@ -326,6 +326,30 @@ def rugs():
         save(f"SM_Rug{i}", [p], ao=0)
 
 
+def emblem_rug():
+    """Round rug, 460 across, with the library's emblem."""
+    seg, r = 64, 230
+    ring = [(math.cos(2 * math.pi * k / seg), math.sin(2 * math.pi * k / seg)) for k in range(seg)]
+    p = Part([(r * c, r * s, 1.2) for c, s in ring], [tuple(range(seg))], "Emblem", WHITE, uv=[(0.5 + 0.5 * s, 0.5 - 0.5 * c) for c, s in ring], closed=False)
+    p.ao = False
+    save("SM_RugRound", [p], ao=0)
+
+
+def fairy_lights():
+    """A 400 long string of warm little lamps along Y; the wall is at x = 0 and the string hangs from z = 0."""
+    droop = lambda y: -24 * (1 - (y % 200 / 100 - 1) ** 2)       # two arcs, so neighbours join up
+    points = [(4, y, droop(y)) for y in range(0, 401, 25)]
+    parts = [tube(points, 0.45, "Gloss", (0.05, 0.09, 0.10), 5, 1)]
+    for k in range(10):
+        y = 20 + 40 * k
+        z = droop(y)
+        bulb = ellipsoid(4, y, z - 4.6, 2.1, 2.1, 3.0, ("LampWarm", "BulbPink", "LampWarm", "BulbMint")[k % 4], WHITE, 8, 6)
+        bulb.ao = False
+        parts += [box(4, y, z - 1.2, 1.8, 1.8, 2.4, "Gloss", (0.05, 0.09, 0.10), 0.2), bulb]
+    parts += [box(2, y, 0, 4, 1.6, 1.6, "Gloss", STEEL, 0.2) for y in (0.8, 200, 399.2)]
+    save("SM_FairyLights", parts, ao=0)
+
+
 # ------------------------------------------------------------------ architecture
 def wall_face(u0, u1, windows, doors, thick, side):
     """
@@ -562,7 +586,7 @@ def main():
             shelf(*key, seed=key[0] + key[1])
     if job == "shelves":
         return
-    for build in (reading_desk, terminal, detention_chair, book_cart, counter, vent, exit_door, light_panel, desk_lamp, wall_art, globe, plant, floor_clutter, ladder, rugs, window, curtain):
+    for build in (reading_desk, terminal, detention_chair, book_cart, counter, vent, exit_door, light_panel, desk_lamp, wall_art, globe, plant, floor_clutter, ladder, rugs, window, curtain, emblem_rug, fairy_lights):
         build()
 
 

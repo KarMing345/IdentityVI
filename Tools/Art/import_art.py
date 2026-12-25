@@ -38,6 +38,8 @@ def import_textures():
     tasks = []
     used = {spec[k] for spec in MATERIALS.values() for k in ("tex", "normal") if k in spec}
     for file in sorted(glob.glob(SRC + "/Textures/*.*")):
+        if ONLY and os.path.splitext(os.path.basename(file))[0][:-2] not in ONLY:
+            continue
         if os.path.splitext(os.path.basename(file))[0][:-2] not in used:
             continue
         task = unreal.AssetImportTask()
@@ -138,6 +140,8 @@ def master():
     return mat
 
 
+ONLY = os.environ.get("ART_ONLY", "").split()     # e.g. "emblem Emblem SM_RugRound": import just these new assets
+
 FLAT = dict(tex="grey_plaster_02", Detail=0.0, Bump=0.0, Flat=(1, 1, 1))
 
 
@@ -173,6 +177,7 @@ MATERIALS = {
     # pictures
     "Rug0": painted("rug0", RoughBase=0.85, Fill=0.0),
     "Rug1": painted("rug1", RoughBase=0.85, Fill=0.0),
+    "Emblem": painted("emblem", RoughBase=0.85, Fill=0.0),
     "Poster0": painted("poster0"),
     "Poster1": painted("poster1"),
     "Poster2": painted("poster2"),
@@ -186,14 +191,18 @@ MATERIALS = {
     "LampWhite": dict(FLAT, Glow=3.2, GlowColor=(1.0, 0.86, 0.62)),
     "LampOff": dict(FLAT, Flat=(0.55, 0.58, 0.62)),
     "LampWarm": dict(FLAT, Glow=7.0, GlowColor=(1.0, 0.70, 0.34)),
+    "BulbPink": dict(FLAT, Glow=5.0, GlowColor=(1.0, 0.36, 0.30)),
+    "BulbMint": dict(FLAT, Glow=4.0, GlowColor=(0.35, 1.0, 0.70)),
     "KeypadGlow": dict(FLAT, Flat=(0.01, 0.03, 0.015), Glow=2.0, GlowColor=(0.10, 0.90, 0.35)),
     "VentGlow": dict(FLAT, Glow=4.0, GlowColor=(1.0, 0.55, 0.10)),
 }
 MATERIALS.update({f"Face{n}": painted(f"face{n}", RoughBase=0.65, **FIGURE) for n in ("Teacher", "Scholar", "Athlete", "Monitor")})
 
 def make_materials():
-    parent = master()
+    parent = must(unreal.load_asset(ART + "/M_Surface"), "M_Surface") if ONLY else master()
     for name, spec in MATERIALS.items():
+        if ONLY and name not in ONLY:
+            continue
         inst = fresh(f"{ART}/MI_{name}", unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
         LIB.set_material_instance_parent(inst, parent)
         spec = dict(spec)
@@ -231,6 +240,8 @@ def build(path):
 def static_meshes():
     for folder in ("Meshes", "Building", "Characters"):
         for path in sorted(glob.glob(f"{SRC}/{folder}/SM_*.json")):
+            if ONLY and os.path.splitext(os.path.basename(path))[0] not in ONLY:
+                continue
             name, mesh, materials, _ = build(path)
             target = f"{ART}/{'Building' if folder == 'Building' else 'Meshes'}/{name}"
             if EAL.does_asset_exist(target):

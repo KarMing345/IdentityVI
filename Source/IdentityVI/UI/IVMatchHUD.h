@@ -9,11 +9,13 @@ class AIVCharacterBase;
 class AIVGameState;
 class AIVPlayerState;
 class AIVStudentCharacter;
-class UFont;
+class UIVInteractableComponent;
+class UMaterialInterface;
+class UMeshComponent;
 
 /**
  * 对局 HUD 与结算画面，直接画在 Canvas 上，按 1080p 设计并随窗口高度缩放。
- * 只读复制来的数据；同时负责"状态变化 → 提示文字与 2D 音效"。
+ * 只读复制来的数据；同时负责"状态变化 → 提示文字、画面闪光与 2D 音效"。
  */
 UCLASS()
 class IDENTITYVI_API AIVMatchHUD : public AHUD
@@ -21,52 +23,91 @@ class IDENTITYVI_API AIVMatchHUD : public AHUD
 	GENERATED_BODY()
 
 public:
-	AIVMatchHUD();
 	virtual void DrawHUD() override;
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
 	struct FToast
 	{
 		FString Text;
+		const TCHAR* Icon;
 		FLinearColor Color;
-		double EndTime;
+		double StartTime;
+		bool bBig;
 	};
 
+	// ---- 状态变化 ----
 	void DetectEvents(const AIVGameState& Match, const AIVPlayerState& Own);
+	void AddToast(const FString& Text, const TCHAR* Icon, const FLinearColor& Color, bool bBig = false);
+	void Flash(const FLinearColor& Color) { FlashColor = Color; FlashTime = Now; }
+	/** 给目前能互动的东西加一层微光，只有自己看得到。 */
+	void HighlightTarget(const UIVInteractableComponent* Target);
+
+	// ---- 各个区块 ----
+	void DrawWaiting();
+	void DrawScreenEffects(const AIVStudentCharacter* Student);
 	void DrawTopBar(const AIVGameState& Match, const AIVPlayerState& Own);
 	void DrawPlayers(const AIVGameState& Match, const AIVPlayerState& Own);
 	void DrawPassword(const AIVPlayerState& Own);
 	void DrawNoise(const AIVStudentCharacter& Student);
 	void DrawAbilities(const AIVCharacterBase& Character);
-	void DrawInteraction(const AIVCharacterBase& Character);
+	void DrawInteraction(const AIVCharacterBase& Character, const AIVPlayerState& Own);
 	void DrawCalibration(const AIVStudentCharacter& Student);
-	void DrawHeartbeat(const AIVStudentCharacter& Student);
+	void DrawIntro(const AIVPlayerState& Own);
+	void DrawSpectating(const AIVPlayerState& Own);
 	void DrawTeacherMarkers();
 	void DrawSharedMarkers(const AIVGameState& Match, bool bTeacher);
 	void DrawToasts();
 	void DrawResult(const AIVGameState& Match, const AIVPlayerState& Own);
 
-	// 坐标都是 1080p 设计坐标
-	void Label(const FString& Text, float X, float Y, int32 Size, const FLinearColor& Color, bool bCenter = false);
-	void Box(float X, float Y, float Width, float Height, const FLinearColor& Color);
-	/** 深色底、黄铜描边的面板。 */
-	void Panel(float X, float Y, float Width, float Height);
+	// ---- 绘制工具：坐标都是 1080p 设计坐标，文字的 Y 是垂直中心，Align 0 = 左、0.5 = 中、1 = 右 ----
+	float Label(const FString& Text, float X, float Y, float Size, const FLinearColor& Color, float Align = 0.f, bool bBold = true);
+	float TextWidth(const FString& Text, float Size, bool bBold = true) const;
+	void Picture(const TCHAR* Name, float X, float Y, float Width, float Height, const FLinearColor& Color, const FVector2D& UV0 = FVector2D::ZeroVector, const FVector2D& UV1 = FVector2D::UnitVector);
+	void Icon(const TCHAR* Name, float CenterX, float CenterY, float Size, const FLinearColor& Color, float Degrees = 0.f);
+	/** 圆角矩形：把一张贴图切成九块。 */
+	void NineSlice(const TCHAR* Name, float X, float Y, float Width, float Height, float Corner, const FLinearColor& Color);
+	void Round(float X, float Y, float Width, float Height, float Radius, const FLinearColor& Color);
+	/** 深色玻璃底、细描边、柔和阴影。 */
+	void Panel(float X, float Y, float Width, float Height, float Radius, const FLinearColor& Outline);
+	void Disc(float CenterX, float CenterY, float Radius, const FLinearColor& Color);
+	void Ring(float CenterX, float CenterY, float Radius, const FLinearColor& Color);
+	/** 从正上方顺时针扫过 Ratio 圈；Name 是圆形贴图（Circle 或 Ring）。 */
+	void Sweep(const TCHAR* Name, float CenterX, float CenterY, float Radius, float Ratio, const FLinearColor& Color);
 	void Bar(float X, float Y, float Width, float Height, float Ratio, const FLinearColor& Color);
-	void Marker(const FVector& Location, const FString& Text, const FLinearColor& Color);
-	void AddToast(const FString& Text, const FLinearColor& Color);
-
-	/** Canvas only draws with a UFont; Slate style fonts are silently skipped. */
-	UPROPERTY() TObjectPtr<UFont> TextFont;
+	/** 键盘按键，返回宽度。 */
+	float Key(const FString& Text, float X, float CenterY, float Size, bool bDown = false);
+	void Portrait(const AIVPlayerState& State, float CenterX, float CenterY, float Radius, const FLinearColor& Edge, float Brightness = 1.f);
+	/** bClamp：不在画面里时贴在边缘并指出方向。bPulse：扩散的圆圈。 */
+	void Marker(const FVector& Location, const TCHAR* IconName, const FString& Text, const FLinearColor& Color, bool bClamp, bool bPulse = false);
 
 	float Scale = 1.f;
 	float ViewWidth = 1920.f;	// 高度固定为 1080
+	float Opacity = 1.f;		// 乘到之后所有绘制上，用来做淡入淡出
+	double Now = 0.0;
 	TArray<FToast> Toasts;
 
 	EIVMatchPhase SeenPhase = EIVMatchPhase::WaitingForPlayers;
+	double PhaseTime = 0.0;
 	int32 SeenTerminals = 0;
 	int32 SeenEscaped = 0;
+	int32 SeenHits = 0;
+	int32 SeenSecond = 0;
 	EIVStudentState SeenState = EIVStudentState::Healthy;
+	TArray<int32> SeenDigits;
+	double DigitTime[8] = {};
 	bool bSeenVent = false;
+	double SeenCalibration = -100.0;
+	float SeenCooldown[2] = {};
+	double ReadyTime[2] = { -10.0, -10.0 };
+	float ShownNoise = 0.f;
 	double NextHeartbeat = 0.0;
 	double LastHeartbeat = -10.0;
+	FLinearColor FlashColor = FLinearColor::Transparent;
+	double FlashTime = -10.0;
+
+	UPROPERTY() TObjectPtr<UMaterialInterface> HighlightMaterial;
+	TWeakObjectPtr<AActor> Highlighted;
+	TArray<TWeakObjectPtr<UMeshComponent>> HighlightedMeshes;
 };

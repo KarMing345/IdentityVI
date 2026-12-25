@@ -252,7 +252,7 @@ class Level:
         settings = volume.get_editor_property("settings")
         V4 = unreal.Vector4
         for k, v in (("auto_exposure_method", unreal.AutoExposureMethod.AEM_MANUAL), ("auto_exposure_bias", bias), ("auto_exposure_apply_physical_camera_exposure", False),
-                     ("bloom_intensity", 0.6), ("bloom_threshold", 1.0), ("vignette_intensity", 0.25), ("film_grain_intensity", 0.0), ("scene_fringe_intensity", 0.0),
+                     ("bloom_intensity", 0.8), ("bloom_threshold", 1.0), ("vignette_intensity", 0.25), ("film_grain_intensity", 0.0), ("scene_fringe_intensity", 0.0),
                      ("ambient_occlusion_intensity", 0.6), ("ambient_occlusion_radius", 70.0), ("ambient_occlusion_power", 1.4), ("motion_blur_amount", 0.0),
                      ("color_saturation", V4(1.0, 1.0, 1.0, 1.10)), ("color_contrast", V4(1.0, 1.0, 1.0, 1.0)), ("color_gain_highlights", V4(1.04, 1.0, 0.95, 1.0))):
             settings.set_editor_property("override_" + k, True)
@@ -347,7 +347,7 @@ def library(bps):
         level.blocker(x, y, h / 2, sx, sy, h, f"Shelf_{i:02}")
         level.model(sm(f"SM_Shelf_{max(sx, sy)}_{h}"), x, y, 0, 90 if sx > sy else 0, folder="Shelves")
         if h < 200:
-            level.desk_lamp(x, y, h, 0 if sx > sy else 90, 4.0)
+            level.desk_lamp(x, y, h + 0.3, 0 if sx > sy else 90, 4.0)
         if h > 200 and i % 2 == 0:
             side = 1 if i % 4 else -1
             along = rng.uniform(-0.3, 0.3) * max(sx, sy)
@@ -387,6 +387,17 @@ def library(bps):
             level.blocker(x, y, height / 2, *size, height, f"Prop_{placed:02}")
         placed += 1
     level.model(sm("SM_Rug2"), 3000, 125, 0, 0, (0.34, 0.62, 1), shadow=False)       # welcome mat inside the main door
+    for x, y in ((2720, 1200), (3720, 3720)):     # the emblem in the central hall and the north hall
+        if any(math.hypot(max(0, abs(x - dx) - 170), max(0, abs(y - dy) - 145)) < 235 for dx, dy in desks):
+            raise RuntimeError(f"MAPS emblem rug at {x},{y} touches a desk rug")
+        level.model(sm("SM_RugRound"), x, y, 0, 90, shadow=False)
+    for fixed, start, end, gaps, vertical, side in L.wall_runs():
+        if side:
+            continue        # inner walls only
+        cuts = [c for c in ([900, 2700, L.DEPTH] if vertical else [0, 2000, 4000, L.WIDTH]) if start <= c <= end]
+        for a, b in zip(cuts, cuts[1:]):
+            for face in (1, -1):
+                fairy_lights(level, fixed, a + 34, b - 34, vertical, face)
     unreal.log(f"MAPS desks {len(desks)}, wall pictures {hung}, wall props {placed}")
 
     for x, y, sx, sy in L.ZONES[:6]:
@@ -460,6 +471,20 @@ def room(level, windows, moon):
         level.model(sm("SM_Curtain"), 10, w)
 
 
+def fairy_lights(level, fixed, start, end, vertical, face, z=402):
+    """Strings of little lamps along a wall between two columns."""
+    count = round((end - start) / 400)
+    each = (end - start) / count
+    for k in range(count):
+        at = start + k * each
+        # the model runs along +Y with the wall behind it at x = 0
+        if vertical:
+            x, y, yaw = fixed + face * 10, at if face > 0 else at + each, 0 if face > 0 else 180
+        else:
+            x, y, yaw = at + each if face > 0 else at, fixed + face * 10, 90 if face > 0 else -90
+        level.model(sm("SM_FairyLights"), x, y, z, yaw, (1, each / 400, 1), shadow=False)
+
+
 def camera(level, x, y, z, target, fov):
     dx, dy, dz = target[0] - x, target[1] - y, target[2] - z
     actor = level.spawn(unreal.CameraActor, x, y, z, math.degrees(math.atan2(dy, dx)), "MenuCamera", None, math.degrees(math.atan2(dz, math.hypot(dx, dy))))
@@ -477,6 +502,7 @@ def main_menu():
     level = Level("L_MainMenu")
     windows = west_windows()
     room(level, windows, 1)
+    fairy_lights(level, 0, windows[1] - 800, windows[1] + 800, True, 1, 392)
     w = windows[1]
     level.model(sm("SM_Shelf_500_250"), 330, w - 545, 0, 0)
     level.model(sm("SM_Shelf_500_250"), 90, w + 640, 0, 0)
@@ -499,6 +525,7 @@ def lobby():
     level = Level("L_Lobby")
     windows = west_windows()
     room(level, windows, 1)
+    fairy_lights(level, 0, windows[1] - 800, windows[1] + 800, True, 1, 392)
     w = windows[1]
     level.model(sm("SM_Rug0"), 330, w, 0, 90, (1, 1.15, 1), shadow=False)
     for y in (w - 560, w + 560):
@@ -512,7 +539,7 @@ def lobby():
         side = 1 if CAMERA_LEFT_IS_PLUS_Y else -1
         doll(level, name, 350, w + side * (1.5 - i) * 110, 0, scale, start=i * 0.7)
     level.light(700, w, 330, 6, 1100, (1.0, 0.84, 0.64), False, 0.0, 60)
-    camera(level, 960, w, 118, (350, w, 8), 56)
+    camera(level, 960, w, 122, (350, w, 36), 56)
     level.night(yaw=40, pitch=-32)
     level.finish(cls("IVLobbyGameMode"))
 

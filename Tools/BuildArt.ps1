@@ -1,8 +1,9 @@
 # Rebuilds the art and the maps. WARNING: overwrites manual edits to them. Close the Unreal Editor first.
 # -Stage model   Blender: textures, props, characters (writes Saved\ArtSource)
 # -Stage import  Unreal: textures, materials, meshes, characters
+# -Stage ui      both: icons, logo, portraits, font (writes Content\IVI\UI)
 # -Stage maps    Unreal: blueprints, L_Library, L_MainMenu, L_Lobby
-param([string[]]$Stage = @('model', 'import', 'maps'))
+param([string[]]$Stage = @('model', 'import', 'ui', 'maps'))
 $Stage = $Stage -split ','	# powershell -File passes "a,b" as one string
 $root = Split-Path $PSScriptRoot
 $art = Join-Path $PSScriptRoot 'Art'
@@ -23,7 +24,13 @@ if ($Stage -contains 'model') {
 	$jobs | Wait-Process
 	if (@($jobs | Where-Object ExitCode -ne 0).Count) { Write-Output "Blender failed, see $logs\Art_*.err"; exit 1 }
 }
-foreach ($pair in @(@('import', 'import_art', 'ART DONE'), @('maps', 'build_maps', 'MAPS DONE'))) {
+if ($Stage -contains 'ui') {
+	$blender = Get-ChildItem 'C:\Program Files\Blender Foundation\*\blender.exe' | Select-Object -Last 1 -ExpandProperty FullName
+	& (Join-Path $art 'ui.ps1')
+	& $blender -b --python-exit-code 1 -P (Join-Path $art 'portraits.py') | Select-String 'PORTRAITS DONE' | ForEach-Object Line
+	if ($LASTEXITCODE -ne 0) { Write-Output 'Blender failed on portraits.py'; exit 1 }
+}
+foreach ($pair in @(@('import', 'import_art', 'ART DONE'), @('ui', 'import_ui', 'UI DONE'), @('maps', 'build_maps', 'MAPS DONE'))) {
 	if ($Stage -notcontains $pair[0]) { continue }
 	if ($pair[0] -eq 'maps') {
 		# generated files; Unreal cannot replace blueprints that something else has already loaded

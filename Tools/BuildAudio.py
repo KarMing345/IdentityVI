@@ -63,9 +63,89 @@ SOUNDS = {
     "Vent": (0.9, lambda t: 0.5 * math.exp(-t * 5) * (tone(310, t) + 0.6 * tone(467, t) + 0.3 * noise())),
 }
 
+# ---------------------------------------------------------------- interface
+def pluck(freq, t, start=0.0, fall=9.0):
+    """Soft music-box note."""
+    t -= start
+    if t < 0:
+        return 0
+    return min(1, t * 400) * math.exp(-t * fall) * (tone(freq, t) + 0.35 * tone(freq * 2, t) * math.exp(-t * 6) + 0.12 * tone(freq * 4, t) * math.exp(-t * 14))
+
+
+def melody(notes, step, fall=6.0, level=0.34):
+    return lambda t: level * sum(pluck(f, t, i * step, fall) for i, f in enumerate(notes))
+
+
+SOUNDS.update({
+    "Hover": (0.09, lambda t: 0.22 * pluck(1175, t, 0, 60)),
+    "Click": (0.16, lambda t: 0.35 * (pluck(587, t, 0, 40) + pluck(880, t, 0.03, 34))),
+    "Pop": (0.22, lambda t: 0.35 * pluck(520 + 900 * min(t, 0.08), t, 0, 26)),
+    "Ready": (0.5, melody((784, 1175), 0.09, 9)),
+    "Perfect": (0.7, melody((1047, 1319, 1568), 0.06, 8, 0.28)),
+    "Miss": (0.55, lambda t: 0.32 * math.exp(-t * 5) * (tone(196 - 60 * t, t) + 0.5 * tone(208 - 60 * t, t))),
+    "Tick": (0.08, lambda t: 0.4 * pluck(1568, t, 0, 70)),
+    "Win": (2.2, melody((523, 659, 784, 1047, 1319, 1568), 0.13, 2.6, 0.24)),
+    "Lose": (2.2, melody((440, 392, 349, 294), 0.26, 2.4, 0.30)),
+})
+
+
+def add_note(buffer, start, freq, length, level, fall):
+    """Mixes one electric-piano note into a loop; its tail wraps round to the beginning, so the loop has no seam."""
+    first = int(start * RATE)
+    w = 2 * math.pi * freq / RATE
+    size = len(buffer)
+    for i in range(int(length * RATE)):
+        t = i / RATE
+        env = level * min(1, t * 60) * math.exp(-t * fall) * min(1, (length - t) * 8)
+        buffer[(first + i) % size] += env * (math.sin(w * i + 0.6 * math.exp(-t * 4) * math.sin(2 * w * i)))
+
+
+def music(seconds):
+    """Quiet lo-fi waltz for the menu: Fmaj7, Em7, Dm7, Cmaj7."""
+    out = [0.0] * int(seconds * RATE)
+    bar = seconds / 8
+    chords = ((174.6, 220.0, 261.6, 329.6), (164.8, 196.0, 246.9, 293.7), (146.8, 174.6, 220.0, 261.6), (130.8, 164.8, 196.0, 246.9))
+    tune = (659, 587, 523, 494, 440, 523, 392, 494)
+    for b in range(8):
+        chord = chords[b % 4]
+        add_note(out, b * bar, chord[0] / 2, bar * 1.2, 0.16, 1.1)
+        for k, freq in enumerate(chord):
+            add_note(out, b * bar + bar / 3 * (1 if k < 2 else 2) + 0.012 * k, freq, 1.6, 0.075, 1.8)
+        add_note(out, b * bar + bar / 6, tune[b], 1.8, 0.055, 2.2)
+        add_note(out, b * bar + bar * 5 / 6, tune[(b + 3) % 8], 1.4, 0.035, 2.6)
+    return out
+
+
+def night(seconds):
+    """Air in an empty library with a clock ticking somewhere: smoothed noise, cross-faded into a loop."""
+    size, fade = int(seconds * RATE), RATE
+    raw, low = [], 0.0
+    for _ in range(size + fade):
+        low += 0.02 * (noise() - low)
+        raw.append(low * 0.55)
+    out = [raw[i] if i >= fade else raw[i] * (i / fade) + raw[size + i] * (1 - i / fade) for i in range(size)]
+    for s in range(int(seconds)):
+        add_note(out, s, 1900 if s % 2 else 1650, 0.05, 0.035, 70)
+    add_note(out, 2.5, 110.0, 6, 0.05, 0.5)
+    add_note(out, 8.5, 98.0, 6, 0.05, 0.5)
+    return out
+
+
+SOUNDS["Music"] = (19.2, music)
+SOUNDS["Night"] = (12.0, night)
+
+# a level check, because nobody listens while this runs
+def check_level(name, data):
+    peak = max(abs(v) for v in data)
+    if peak > 1.3 or peak < 0.02:
+        raise RuntimeError(f"AUDIO {name} peak {peak:.2f}")
+    unreal.log(f"AUDIO {name} peak {peak:.2f} step at loop point {abs(data[0] - data[-1]):.3f}")
+
+
 tools = unreal.AssetToolsHelpers.get_asset_tools()
 for name, (seconds, sample) in SOUNDS.items():
-    data = render(seconds, sample)
+    data = sample(seconds) if name in ("Music", "Night") else render(seconds, sample)
+    check_level(name, data)
     path = os.path.join(OUT, f"S_{name}.wav")
     with wave.open(path, "wb") as f:
         f.setnchannels(1)
@@ -84,7 +164,7 @@ for name, (seconds, sample) in SOUNDS.items():
     asset = unreal.load_asset(f"/Game/IVI/Audio/S_{name}")
     if not asset:
         raise RuntimeError("AUDIO could not import " + name)
-    if name == "Fan":
+    if name in ("Fan", "Music", "Night"):
         asset.set_editor_property("looping", True)
         unreal.EditorAssetLibrary.save_loaded_asset(asset)
 unreal.log("AUDIO DONE")

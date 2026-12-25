@@ -183,3 +183,24 @@ foreach ($r in 0, 1) {
 	for ($i = 0; $i -lt 9000; $i++) { $g.FillRectangle((Brush @(60, 60, 80) 16), $rng.Next(1024), $rng.Next(700), 5, 2) }
 	Save-Canvas "rug$r"
 }
+# round rug with the library's emblem: open book, moon and stars
+New-Canvas 1024 1024
+$navy = @(38, 62, 122); $cream = @(250, 240, 214); $gold = @(246, 188, 84)
+$g.Clear((Color $navy))
+$g.TranslateTransform(512, 512)
+foreach ($ring in @(486, 26, $gold), @(436, 8, $cream)) { $pen = New-Object Drawing.Pen (Color $ring[2]), $ring[1]; $g.DrawEllipse($pen, -$ring[0], -$ring[0], 2 * $ring[0], 2 * $ring[0]) }
+for ($k = 0; $k -lt 24; $k++) { $a = $k * [Math]::PI / 12; $g.FillEllipse((Brush $cream), [single](386 * [Math]::Cos($a) - 9), [single](386 * [Math]::Sin($a) - 9), 18, 18) }
+$g.FillEllipse((Brush $gold), -110, -300, 220, 220); $g.FillEllipse((Brush $navy), -50, -326, 210, 210)
+foreach ($s in @(-200, -170, 34), @(214, -150, 28), @(-250, -20, 20), @(262, 0, 22), @(150, -276, 18)) {
+	$star = for ($k = 0; $k -lt 10; $k++) { $a = $k * [Math]::PI / 5 - [Math]::PI / 2; $r = $(if ($k % 2) { 0.45 } else { 1 }) * $s[2]; $s[0] + $r * [Math]::Cos($a); $s[1] + $r * [Math]::Sin($a) }
+	$g.FillPolygon((Brush $gold), (Points $star))
+}
+foreach ($s in -1, 1) {
+	$g.FillPolygon((Brush $gold), (Points @(0, 226, ($s * 262), 196, ($s * 262), 18, 0, 50)))
+	$g.FillPolygon((Brush $cream), (Points @(($s * 6), 200, ($s * 90), 168, ($s * 240), 172, ($s * 240), -6, ($s * 90), -8, ($s * 6), 30)))
+	$pen = New-Object Drawing.Pen (Color $navy 150), 7
+	for ($k = 0; $k -lt 4; $k++) { $g.DrawLine($pen, ($s * 40), (46 + 34 * $k), ($s * 206), (26 + 36 * $k)) }
+}
+$rng = New-Object Random 4
+for ($i = 0; $i -lt 9000; $i++) { $g.FillRectangle((Brush @(60, 60, 80) 16), $rng.Next(-512, 512), $rng.Next(-512, 512), 5, 2) }
+Save-Canvas 'emblem'

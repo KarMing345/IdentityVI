@@ -5,9 +5,11 @@ IDENTITY VI - 怎么玩
 
 联机（所有人要在同一个 Wi-Fi / 网络）
 1. 房主：填名字 -> Host a room。Windows 防火墙询问时，允许"专用网络"。
-2. 其他人：在右边列表点房间；看不到就输入房主大厅里显示的 IP -> Join by IP。
+2. 其他人：在房间列表点房间；看不到就输入房主大厅里显示的 IP -> Join by IP。
 3. 每人选一个角色 -> Ready -> 房主按 Start match。
    人数不够 4 人时，房主点 Match size 调小。
+
+声音、鼠标速度、画质、全屏：主菜单或按 Esc -> Settings
 
 按键
   WASD 移动    鼠标 视角    E 交互（多数要按住）    Esc / F10 菜单
@@ -18,3 +20,5 @@ IDENTITY VI - 怎么玩
       集齐后到出口按住 E，再逐位输入。至少 2 人逃出就赢。
       跑步会累积噪音，满了会暴露位置。
 老师：打中学生两次会倒地，按 E 抱起，送到红色椅子留堂。
+
+字体 Nanum Gothic 与图标 Font Awesome 使用 SIL Open Font License，授权文件在 Licenses 文件夹。

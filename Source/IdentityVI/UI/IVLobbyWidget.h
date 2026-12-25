@@ -8,6 +8,9 @@
 class AIVLobbyGameState;
 class AIVPlayerController;
 class AIVPlayerState;
+class UBorder;
+class UHorizontalBox;
+class UImage;
 class UIVButton;
 class UTextBlock;
 
@@ -19,16 +22,25 @@ class UIVLobbyWidget : public UUserWidget
 
 public:
 	virtual void NativeOnInitialized() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
 private:
 	struct FSlotView
 	{
 		EIVTeam Team = EIVTeam::None;
 		EIVStudentRole StudentRole = EIVStudentRole::None;
+		FLinearColor Color;
+		TWeakObjectPtr<UBorder> Card;
+		TWeakObjectPtr<UImage> StateIcon;
 		TWeakObjectPtr<UTextBlock> Occupant;
 		TWeakObjectPtr<UIVButton> Button;
+		/** 0 空位，1 有人，2 自己，+3 已准备；改变时才重画边框。 */
+		int32 ShownState = -1;
 	};
 
+	void BuildHeader(bool bHost);
+	void BuildCards();
+	void BuildActions(bool bHost);
 	void Refresh();
 	AIVPlayerController* GetPlayer() const;
 	AIVPlayerState* GetOwnState() const;
@@ -36,6 +48,11 @@ private:
 
 	TArray<FSlotView> Slots;
 	FTimerHandle RefreshTimer;
+	int32 SeenReady = 0;
+	float ShownSeconds = 0.f;
+	UPROPERTY() TObjectPtr<UHorizontalBox> Header;
+	UPROPERTY() TObjectPtr<UHorizontalBox> Cards;
+	UPROPERTY() TObjectPtr<UHorizontalBox> Actions;
 	UPROPERTY() TObjectPtr<UTextBlock> PlayersText;
 	UPROPERTY() TObjectPtr<UTextBlock> StatusText;
 	UPROPERTY() TObjectPtr<UIVButton> ReadyButton;

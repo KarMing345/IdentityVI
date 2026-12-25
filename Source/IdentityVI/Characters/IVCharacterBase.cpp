@@ -4,6 +4,7 @@
 #include "Components/IVAbilityComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/IVInteractionComponent.h"
+#include "Core/IVSettings.h"
 #include "Data/IVMatchConfig.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
@@ -29,6 +30,7 @@ AIVCharacterBase::AIVCharacterBase()
 	CameraBoom->SetupAttachment(RootComponent);
 	CameraBoom->TargetArmLength = 350.f;
 	CameraBoom->bUsePawnControlRotation = true;
+	CameraBoom->SocketOffset = FVector(0.0, 0.0, 92.0);	// Q 版的头很大，镜头抬高才不会挡住正前方
 	CameraBoom->bEnableCameraLag = true;	// 翻越时镜头平滑跟上
 	CameraBoom->CameraLagSpeed = 14.f;
 
@@ -171,7 +173,7 @@ void AIVCharacterBase::Move(const FInputActionValue& Value)
 
 void AIVCharacterBase::Look(const FInputActionValue& Value)
 {
-	const FVector2D Axis = Value.Get<FVector2D>();
+	const FVector2D Axis = Value.Get<FVector2D>() * UIVSettings::Get().MouseSpeed;
 	AddControllerYawInput(Axis.X);
 	AddControllerPitchInput(Axis.Y);
 }

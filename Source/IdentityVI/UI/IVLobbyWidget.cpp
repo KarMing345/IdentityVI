@@ -1,88 +1,154 @@
 #include "UI/IVLobbyWidget.h"
 
 #include "Blueprint/WidgetTree.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
 #include "Components/Border.h"
 #include "Components/HorizontalBox.h"
+#include "Components/Image.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
+#include "Core/IVFeedback.h"
 #include "Core/IVLobbyGameState.h"
 #include "Core/IVPlayerController.h"
 #include "Core/IVPlayerState.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
-#include "TimerManager.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "Online/IVSessionSubsystem.h"
+#include "TimerManager.h"
 #include "UI/IVUIKit.h"
-
-namespace
-{
-	struct FSlotInfo
-	{
-		EIVTeam Team;
-		EIVStudentRole StudentRole;
-		const TCHAR* Title;
-		const TCHAR* Description;
-	};
-
-	const FSlotInfo SlotInfos[] = {
-		{ EIVTeam::Teacher, EIVStudentRole::None, TEXT("GURU DISIPLIN"), TEXT("Q: reveal moving students. F: slow the student you aim at.") },
-		{ EIVTeam::Student, EIVStudentRole::Scholar, TEXT("SCHOLAR"), TEXT("Hacks 15% faster. Q: easier calibrations.") },
-		{ EIVTeam::Student, EIVStudentRole::Athlete, TEXT("ATHLETE"), TEXT("Vaults 15% faster. Q: sprint for 3 seconds.") },
-		{ EIVTeam::Student, EIVStudentRole::Monitor, TEXT("MONITOR"), TEXT("Heals and rescues 25% faster. Q: speed up a teammate.") },
-	};
-}
 
 void UIVLobbyWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
 	UWidgetTree& Tree = *WidgetTree;
+	UOverlay* Page = Tree.ConstructWidget<UOverlay>();
+	Tree.RootWidget = Page;
 
-	UBorder* Root = Tree.ConstructWidget<UBorder>();
-	Root->SetBrushColor(IVUI::Background);
-	Root->SetHorizontalAlignment(HAlign_Center);
-	Root->SetVerticalAlignment(VAlign_Bottom);	// 四个角色站在卡片上方
-	Root->SetPadding(FMargin(0.f, 0.f, 0.f, 28.f));
-	Tree.RootWidget = Root;
+	// 只压暗底部，角色站在卡片上方
+	USizeBox* ShadeSize = Tree.ConstructWidget<USizeBox>();
+	ShadeSize->SetHeightOverride(560.f);
+	ShadeSize->SetVisibility(ESlateVisibility::HitTestInvisible);
+	UOverlaySlot* ShadeSlot = Page->AddChildToOverlay(ShadeSize);
+	ShadeSlot->SetHorizontalAlignment(HAlign_Fill);
+	ShadeSlot->SetVerticalAlignment(VAlign_Bottom);
+	UImage* Shade = Tree.ConstructWidget<UImage>();
+	Shade->SetBrushFromTexture(IVUI::Picture(TEXT("FadeUp")));
+	Shade->SetColorAndOpacity(FLinearColor(0.004f, 0.010f, 0.034f, 0.92f));
+	ShadeSize->AddChild(Shade);
+
+	Header = Tree.ConstructWidget<UHorizontalBox>();
+	UOverlaySlot* HeaderSlot = Page->AddChildToOverlay(Header);
+	HeaderSlot->SetHorizontalAlignment(HAlign_Fill);
+	HeaderSlot->SetVerticalAlignment(VAlign_Top);
+	HeaderSlot->SetPadding(FMargin(36.f, 28.f));
+
 	USizeBox* Size = Tree.ConstructWidget<USizeBox>();
-	Size->SetWidthOverride(1290.f);
-	Root->AddChild(Size);
-	UVerticalBox* Page = Tree.ConstructWidget<UVerticalBox>();
-	UBorder* Sheet = IVUI::MakePanel(Tree, IVUI::Sheet, 24.f);	// 整页放在一张纸上，文字不受背景影响
-	Size->AddChild(Sheet);
-	Sheet->AddChild(Page);
+	Size->SetWidthOverride(1480.f);
+	UOverlaySlot* MainSlot = Page->AddChildToOverlay(Size);
+	MainSlot->SetHorizontalAlignment(HAlign_Center);
+	MainSlot->SetVerticalAlignment(VAlign_Bottom);
+	MainSlot->SetPadding(FMargin(0.f, 0.f, 0.f, 30.f));
+	UVerticalBox* Column = Tree.ConstructWidget<UVerticalBox>();
+	Size->AddChild(Column);
+	Cards = IVUI::AddRow(Tree, *Column, 16.f);
+	Actions = IVUI::AddRow(Tree, *Column, 0.f);
 
 	const bool bHost = GetWorld()->GetNetMode() != NM_Client;
-	IVUI::AddText(Tree, *Page, TEXT("LOBBY"), 34, IVUI::Accent, 2.f);
-	FString Hint = TEXT("Pick a role, then press Ready.");
-	if (bHost)
-	{
-		const TArray<FString> Addresses = GetGameInstance()->GetSubsystem<UIVSessionSubsystem>()->GetLocalAddresses();
-		Hint = Addresses.IsEmpty() ? FString(TEXT("You are the host. No network connection was found, so others cannot join."))
-			: TEXT("You are the host. Others can join with IP: ") + FString::Join(Addresses, TEXT("  or  "));
-	}
-	IVUI::AddText(Tree, *Page, Hint, 15, IVUI::Muted, 18.f);
+	BuildHeader(bHost);
+	BuildCards();
+	BuildActions(bHost);
+	Refresh();
+	// 不用 NativeTick：窗口被挡住或最小化时它会停，按钮状态就不更新了
+	GetWorld()->GetTimerManager().SetTimer(RefreshTimer, this, &UIVLobbyWidget::Refresh, 0.2f, true);
+}
 
-	UHorizontalBox* Cards = Tree.ConstructWidget<UHorizontalBox>();
-	Page->AddChild(Cards);
-	IVUI::SetSpacing(*Cards, FMargin(0.f, 0.f, 0.f, 18.f));
-	for (const FSlotInfo& Info : SlotInfos)
+void UIVLobbyWidget::BuildHeader(bool bHost)
+{
+	UWidgetTree& Tree = *WidgetTree;
+	const auto Chip = [&](const TCHAR* Icon, const FLinearColor& Color) -> UHorizontalBox*
 	{
-		const FLinearColor Color = Info.Team == EIVTeam::Teacher ? IVUI::Teacher : IVUI::Student;
-		UBorder* Card = IVUI::MakePanel(Tree, IVUI::Panel, 16.f);
+		UBorder* Panel = IVUI::MakePanel(Tree, IVUI::Glass, FMargin(18.f, 9.f), 22.f);
+		Header->AddChild(Panel);
+		IVUI::SetSpacing(*Panel, FMargin(0.f, 0.f, 12.f, 0.f), false, VAlign_Center);
+		UHorizontalBox* Row = Tree.ConstructWidget<UHorizontalBox>();
+		Panel->AddChild(Row);
+		UImage* Image = IVUI::AddImage(Tree, *Row, Icon, FVector2D(22.f), Color);
+		IVUI::SetSpacing(*Image, FMargin(0.f, 0.f, 12.f, 0.f), false, VAlign_Center);
+		return Row;
+	};
+	IVUI::AddText(Tree, *Chip(TEXT("IconMoon"), IVUI::Lamp), TEXT("LOBBY"), 20, IVUI::TextColor, 0.f, true);
+	PlayersText = IVUI::AddText(Tree, *Chip(TEXT("IconUsers"), IVUI::Muted), FString(), 14, IVUI::TextColor, 0.f);
+	if (!bHost)
+	{
+		return;
+	}
+	const TArray<FString> Addresses = GetGameInstance()->GetSubsystem<UIVSessionSubsystem>()->GetLocalAddresses();
+	UHorizontalBox* Row = Chip(TEXT("IconNetwork"), Addresses.IsEmpty() ? IVUI::Coral : IVUI::Mint);
+	if (Addresses.IsEmpty())
+	{
+		IVUI::AddText(Tree, *Row, TEXT("No network found, so others cannot join"), 14, IVUI::TextColor, 0.f);
+		return;
+	}
+	IVUI::AddText(Tree, *Row, TEXT("Friends join with "), 14, IVUI::Muted, 0.f);
+	UTextBlock* AddressText = IVUI::AddText(Tree, *Row, FString::Join(Addresses, TEXT("  or  ")), 14, IVUI::Lamp, 0.f, true);
+	IVUI::SetSpacing(*AddressText, FMargin(0.f, 0.f, 12.f, 0.f), false, VAlign_Center);
+	IVUI::AddButton(Tree, *Row, FString(), IVUI::Raised, [Address = Addresses[0]] { FPlatformApplicationMisc::ClipboardCopy(*Address); }, 0.f, TEXT("IconCopy"), 11);
+}
+
+void UIVLobbyWidget::BuildCards()
+{
+	UWidgetTree& Tree = *WidgetTree;
+	for (const IVUI::FRoleLook& Look : IVUI::GetRoles())
+	{
+		FSlotView& View = Slots.AddDefaulted_GetRef();
+		View.Team = Look.Team;
+		View.StudentRole = Look.StudentRole;
+		View.Color = Look.Color;
+		UBorder* Card = IVUI::MakePanel(Tree, IVUI::Glass, FMargin(20.f, 16.f), 20.f);
+		View.Card = Card;
 		Cards->AddChild(Card);
-		IVUI::SetSpacing(*Card, FMargin(0.f, 0.f, Slots.Num() < 3 ? 12.f : 0.f, 0.f), true);
+		IVUI::SetSpacing(*Card, FMargin(Slots.Num() == 1 ? 0.f : 7.f, 0.f, Slots.Num() == 4 ? 0.f : 7.f, 0.f), true);
 		UVerticalBox* Box = Tree.ConstructWidget<UVerticalBox>();
 		Card->AddChild(Box);
-		IVUI::AddText(Tree, *Box, Info.Title, 18, IVUI::Ink, 4.f);
-		UTextBlock* Description = IVUI::AddText(Tree, *Box, Info.Description, 13, IVUI::Muted);
-		IVUI::SetSpacing(*Description, FMargin(0.f, 0.f, 0.f, 14.f), true);	// 填满，让四张卡片的按钮对齐
 
-		FSlotView& View = Slots.AddDefaulted_GetRef();
-		View.Team = Info.Team;
-		View.StudentRole = Info.StudentRole;
-		View.Occupant = IVUI::AddText(Tree, *Box, TEXT("-"), 16, IVUI::Ink, 12.f);
-		View.Button = IVUI::AddButton(Tree, *Box, TEXT("Choose"), Color, [this, Team = Info.Team, StudentRole = Info.StudentRole]
+		UHorizontalBox* Title = IVUI::AddRow(Tree, *Box, 10.f);
+		UBorder* Stripe = IVUI::MakePanel(Tree, Look.Color, FMargin(4.f, 13.f), 4.f, FLinearColor::Transparent);
+		Title->AddChild(Stripe);
+		IVUI::SetSpacing(*Stripe, FMargin(0.f, 0.f, 12.f, 0.f), false, VAlign_Center);
+		IVUI::AddText(Tree, *Title, FString(Look.Name).ToUpper(), 19, IVUI::TextColor, 0.f, true);
+
+		const auto Line = [&](const TCHAR* Key, const TCHAR* Icon, const TCHAR* Text)
+		{
+			UHorizontalBox* Row = IVUI::AddRow(Tree, *Box, 7.f);
+			if (Key)
+			{
+				IVUI::AddKey(Tree, *Row, Key);
+			}
+			else
+			{
+				UImage* Image = IVUI::AddImage(Tree, *Row, Icon, FVector2D(18.f), IVUI::Lamp);
+				IVUI::SetSpacing(*Image, FMargin(5.f, 0.f, 13.f, 0.f), false, VAlign_Center);
+			}
+			IVUI::AddText(Tree, *Row, Text, 12, IVUI::TextColor, 0.f);
+		};
+		Line(nullptr, TEXT("IconStar"), Look.Trait);
+		Line(TEXT("Q"), nullptr, Look.AbilityQ);
+		if (*Look.AbilityF)
+		{
+			Line(TEXT("F"), nullptr, Look.AbilityF);
+		}
+
+		UHorizontalBox* Person = IVUI::AddRow(Tree, *Box, 0.f);
+		IVUI::SetSpacing(*Person, FMargin(0.f, 6.f, 0.f, 12.f), true, VAlign_Bottom);	// 填满，让四张卡片的按钮对齐
+		UImage* StateIcon = IVUI::AddImage(Tree, *Person, TEXT("IconUser"), FVector2D(20.f), IVUI::Muted);
+		IVUI::SetSpacing(*StateIcon, FMargin(4.f, 0.f, 12.f, 0.f), false, VAlign_Center);
+		View.StateIcon = StateIcon;
+		View.Occupant = IVUI::AddText(Tree, *Person, TEXT("-"), 15, IVUI::TextColor, 0.f, true);
+		View.Button = IVUI::AddButton(Tree, *Box, TEXT("Choose"), Look.Color, [this, Team = Look.Team, StudentRole = Look.StudentRole]
 		{
 			const AIVPlayerState* Own = GetOwnState();
 			const bool bMine = Own && Own->GetTeam() == Team && Own->GetStudentRole() == StudentRole;
@@ -92,43 +158,63 @@ void UIVLobbyWidget::NativeOnInitialized()
 			}
 		}, 0.f);
 	}
+}
 
-	PlayersText = IVUI::AddText(Tree, *Page, FString(), 15, IVUI::Muted, 6.f);
-	StatusText = IVUI::AddText(Tree, *Page, FString(), 16, IVUI::Ink, 14.f);
-
-	UHorizontalBox* Actions = Tree.ConstructWidget<UHorizontalBox>();
-	Page->AddChild(Actions);
-	const FMargin Gap(0.f, 0.f, 12.f, 0.f);
-	ReadyButton = IVUI::AddButton(Tree, *Actions, TEXT("Ready"), IVUI::Good, [this]
+void UIVLobbyWidget::BuildActions(bool bHost)
+{
+	UWidgetTree& Tree = *WidgetTree;
+	const FMargin Gap(0.f, 0.f, 10.f, 0.f);
+	UIVButton* Leave = IVUI::AddButton(Tree, *Actions, bHost ? TEXT("Close room") : TEXT("Leave"), IVUI::Raised, [this]
 	{
-		if (const AIVPlayerState* Own = GetOwnState())
-		{
-			GetPlayer()->ServerSetReady(!Own->IsReady());
-		}
-	});
-	IVUI::SetSpacing(*ReadyButton, Gap);
+		GetGameInstance()->GetSubsystem<UIVSessionSubsystem>()->LeaveGame();
+	}, 0.f, TEXT("IconLeave"));
+	IVUI::SetSpacing(*Leave, Gap);
 	if (bHost)
 	{
-		StartButton = IVUI::AddButton(Tree, *Actions, TEXT("Start match"), IVUI::Start, [this] { GetPlayer()->ServerStartMatch(); });
-		IVUI::SetSpacing(*StartButton, Gap);
-		CountButton = IVUI::AddButton(Tree, *Actions, FString(), IVUI::Panel, [this]
+		CountButton = IVUI::AddButton(Tree, *Actions, TEXT("Match size"), IVUI::Raised, [this]
 		{
 			if (const AIVLobbyGameState* Lobby = GetLobby())
 			{
 				const int32 Count = Lobby->GetRequiredPlayers();
 				GetPlayer()->ServerSetRequiredPlayers(Count <= AIVLobbyGameState::MinTestPlayers ? AIVLobbyGameState::MaxPlayers : Count - 1);
 			}
-		});
+		}, 0.f, TEXT("IconUsers"));
 		IVUI::SetSpacing(*CountButton, Gap);
 	}
-	UIVButton* Leave = IVUI::AddButton(Tree, *Actions, bHost ? TEXT("Close room") : TEXT("Leave"), IVUI::Panel, [this]
+	StatusText = IVUI::AddText(Tree, *Actions, FString(), 15, IVUI::TextColor, 0.f);
+	StatusText->SetJustification(ETextJustify::Right);
+	StatusText->SetAutoWrapText(true);
+	IVUI::SetSpacing(*StatusText, FMargin(10.f, 0.f, 20.f, 0.f), true, VAlign_Center);
+	ReadyButton = IVUI::AddButton(Tree, *Actions, TEXT("Ready"), IVUI::Mint, [this]
 	{
-		GetGameInstance()->GetSubsystem<UIVSessionSubsystem>()->LeaveGame();
-	});
-	IVUI::SetSpacing(*Leave, FMargin(0.f));
-	Refresh();
-	// 不用 NativeTick：窗口被挡住或最小化时它会停，按钮状态就不更新了
-	GetWorld()->GetTimerManager().SetTimer(RefreshTimer, this, &UIVLobbyWidget::Refresh, 0.2f, true);
+		if (const AIVPlayerState* Own = GetOwnState())
+		{
+			GetPlayer()->ServerSetReady(!Own->IsReady());
+		}
+	}, 0.f, TEXT("IconCheck"), 17);
+	IVUI::SetSpacing(*ReadyButton, FMargin(0.f));
+	if (bHost)
+	{
+		StartButton = IVUI::AddButton(Tree, *Actions, TEXT("Start match"), IVUI::Lamp, [this] { GetPlayer()->ServerStartMatch(); }, 0.f, TEXT("IconPlay"), 17);
+		IVUI::SetSpacing(*StartButton, FMargin(10.f, 0.f, 0.f, 0.f));
+	}
+}
+
+void UIVLobbyWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+	constexpr float IntroSeconds = 1.2f;
+	if (ShownSeconds > IntroSeconds)
+	{
+		return;
+	}
+	ShownSeconds += FMath::Min(InDeltaTime, 0.05f);
+	IVUI::SetReveal(*Header, ShownSeconds, 0.1f, FVector2D(0.0, -40.0));
+	IVUI::SetReveal(*Actions, ShownSeconds, 0.5f, FVector2D(0.0, 40.0));
+	for (int32 Index = 0; Index < Slots.Num(); ++Index)
+	{
+		IVUI::SetReveal(*Slots[Index].Card, ShownSeconds, 0.15f + Index * 0.08f, FVector2D(0.0, 60.0));
+	}
 }
 
 void UIVLobbyWidget::Refresh()
@@ -140,22 +226,41 @@ void UIVLobbyWidget::Refresh()
 		return;
 	}
 
-	for (const FSlotView& View : Slots)
+	int32 NumReady = 0;
+	for (FSlotView& View : Slots)
 	{
 		const AIVPlayerState* Occupant = Lobby->FindOccupant(View.Team, View.StudentRole);
 		const bool bMine = Occupant == Own;
-		const FString Name = Occupant ? Occupant->GetPlayerName() + (bMine ? TEXT(" (you)") : TEXT("")) + (Occupant->IsReady() ? TEXT(" - READY") : TEXT("")) : FString(TEXT("Empty"));
-		View.Occupant->SetText(FText::FromString(Name));
-		View.Occupant->SetColorAndOpacity(FSlateColor(!Occupant ? IVUI::Muted : Occupant->IsReady() ? IVUI::ReadyInk : IVUI::Ink));
+		const bool bReady = Occupant && Occupant->IsReady();
+		NumReady += bReady ? 1 : 0;
+		View.Occupant->SetText(FText::FromString(Occupant ? Occupant->GetPlayerName() + (bMine ? TEXT(" (you)") : TEXT("")) : FString(TEXT("Open"))));
+		const int32 State = (!Occupant ? 0 : bMine ? 2 : 1) + (bReady ? 3 : 0);
+		if (State != View.ShownState)
+		{
+			View.ShownState = State;
+			const FLinearColor Edge = bReady ? IVUI::Mint : bMine ? View.Color : IVUI::LineColor;
+			View.Card->SetBrush(FSlateRoundedBoxBrush(bMine ? FMath::Lerp(IVUI::Glass, FLinearColor(View.Color.R, View.Color.G, View.Color.B, 0.92f), 0.10f) : IVUI::Glass, 20.f, Edge, bMine || bReady ? 3.f : 2.f));
+			View.StateIcon->SetBrushFromTexture(IVUI::Picture(bReady ? TEXT("IconCheck") : TEXT("IconUser")));
+			View.StateIcon->SetColorAndOpacity(bReady ? IVUI::Mint : Occupant ? IVUI::TextColor : IVUI::Muted);
+			View.Occupant->SetColorAndOpacity(FSlateColor(Occupant ? IVUI::TextColor : IVUI::Muted));
+			View.Button->SetLook(bMine || Occupant ? IVUI::Raised : View.Color);
+		}
 		View.Button->SetLabel(bMine ? TEXT("Give up role") : Occupant ? TEXT("Taken") : TEXT("Choose"));
 		View.Button->SetIsEnabled(bMine || !Occupant);
 	}
+	if (NumReady > SeenReady)
+	{
+		IVFeedback::Play2D(this, TEXT("Ready"), 0.7f);
+	}
+	SeenReady = NumReady;
 
-	PlayersText->SetText(FText::FromString(TEXT("In the room: ") + FString::JoinBy(Lobby->PlayerArray, TEXT(", "),
+	PlayersText->SetText(FText::FromString(FString::JoinBy(Lobby->PlayerArray, TEXT(",  "),
 		[](const APlayerState* Player) { return Player ? Player->GetPlayerName() : FString(); })));
 	const FString Blocker = Lobby->GetStartBlocker();
 	StatusText->SetText(FText::FromString(!Blocker.IsEmpty() ? Blocker : StartButton ? FString(TEXT("Everyone is ready. You can start!")) : FString(TEXT("Everyone is ready. Waiting for the host to start."))));
+	StatusText->SetColorAndOpacity(FSlateColor(Blocker.IsEmpty() ? IVUI::Lamp : IVUI::TextColor));
 	ReadyButton->SetLabel(Own->IsReady() ? TEXT("Not ready") : TEXT("Ready"));
+	ReadyButton->SetLook(Own->IsReady() ? IVUI::Raised : IVUI::Mint);
 	ReadyButton->SetIsEnabled(Own->GetTeam() != EIVTeam::None);
 	if (StartButton)
 	{
