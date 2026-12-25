@@ -134,7 +134,7 @@ void AIVExitDoor::RefreshVisual()
 	if (bOpen)
 	{
 		Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		Mesh->SetVisibility(false);
+		SetAltVisual(true);
 	}
 }
 

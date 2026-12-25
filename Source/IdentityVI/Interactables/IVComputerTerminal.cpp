@@ -3,6 +3,7 @@
 #include "Characters/IVStudentCharacter.h"
 #include "Components/AudioComponent.h"
 #include "Components/IVCalibrationComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/IVFeedback.h"
 #include "Core/IVGameMode.h"
@@ -19,9 +20,17 @@ AIVComputerTerminal::AIVComputerTerminal()
 	Interactable->MaxParticipants = 3;
 	Interactable->bKeepProgress = true;
 
-	AddPart(TEXT("Monitor"), FVector(-10.0, 0.0, 104.0), FVector(0.08, 0.62, 0.42), TEXT("Dark"));
-	Screen = AddPart(TEXT("Screen"), FVector(-5.0, 0.0, 104.0), FVector(0.02, 0.56, 0.36), TEXT("Screen"));
-	AddPart(TEXT("Keyboard"), FVector(22.0, 0.0, 77.0), FVector(0.16, 0.46, 0.03), TEXT("Dark"));
+	Screen = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Screen"));
+	Screen->SetupAttachment(SceneRoot);
+	Screen->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Screen->SetCastShadow(false);
+	ScreenLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("ScreenLight"));
+	ScreenLight->SetupAttachment(SceneRoot);
+	ScreenLight->SetRelativeLocation(FVector(45.0, 0.0, 110.0));
+	ScreenLight->SetAttenuationRadius(420.f);
+	ScreenLight->SetIntensityUnits(ELightUnits::Candelas);
+	ScreenLight->SetIntensity(3.f);
+	ScreenLight->SetCastShadows(false);
 
 	Fan = CreateDefaultSubobject<UAudioComponent>(TEXT("Fan"));
 	Fan->SetupAttachment(SceneRoot);
@@ -56,6 +65,7 @@ void AIVComputerTerminal::RefreshVisual()
 	SetActorHiddenInGame(!bEnabled);
 	SetActorEnableCollision(bEnabled);
 	SetMaterialByName(*Screen, bCompleted ? TEXT("ScreenDone") : TEXT("Screen"));
+	ScreenLight->SetLightColor(bCompleted ? FLinearColor(0.10f, 1.f, 0.30f) : FLinearColor(0.15f, 0.50f, 1.f));
 	if (bEnabled && !bCompleted)
 	{
 		if (!Fan->IsPlaying())

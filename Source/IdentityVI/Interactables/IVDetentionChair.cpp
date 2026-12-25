@@ -15,10 +15,9 @@
 
 AIVDetentionChair::AIVDetentionChair()
 {
-	AddPart(TEXT("Back"), FVector(-32.0, 0.0, 95.0), FVector(0.08, 0.7, 0.75), TEXT("Chair"));
 	SeatPoint = CreateDefaultSubobject<USceneComponent>(TEXT("SeatPoint"));
 	SeatPoint->SetupAttachment(SceneRoot);
-	SeatPoint->SetRelativeLocation(FVector(0.0, 0.0, 100.0));
+	SeatPoint->SetRelativeLocation(FVector(4.0, 0.0, 145.0));	// 罚站在椅子上
 	ExitPoint = CreateDefaultSubobject<USceneComponent>(TEXT("ExitPoint"));
 	ExitPoint->SetupAttachment(SceneRoot);
 	ExitPoint->SetRelativeLocation(FVector(120.0, 0.0, 100.0));

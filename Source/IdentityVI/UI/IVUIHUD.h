@@ -20,6 +20,10 @@ public:
 protected:
 	UPROPERTY() TSubclassOf<UUserWidget> WidgetClass;
 	UPROPERTY() TObjectPtr<UUserWidget> Widget;
+
+private:
+	void ShowSceneCamera();
+	FTimerHandle CameraTimer;
 };
 
 UCLASS()

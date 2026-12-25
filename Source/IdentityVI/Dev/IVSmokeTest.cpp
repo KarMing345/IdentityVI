@@ -434,6 +434,11 @@ void UIVSmokeTest::BuildMechanicsSteps()
 	};
 	const auto ResetTrack = [=, this]
 	{
+		// 进度接近 0 时扣不动，量不到“失败扣进度”，所以先补一点
+		if (Terminal->GetInteractable()->GetProgress() < 0.2f)
+		{
+			Terminal->GetInteractable()->AddProgress(0.3f, 0.5f);
+		}
 		LastProgress = Terminal->GetInteractable()->GetProgress();
 		LargestGain = LargestLoss = 0.f;
 	};
@@ -716,9 +721,11 @@ void UIVSmokeTest::TickOrders(AIVPlayerController& Player)
 		{
 			Calibration->Submit();
 		}
-		else if (Has(TEXT("CalibDodge")) && !bDodged && Calibration->GetPointer() > 0.1f)
+		// 指针到头的校准可能已被服务器判定完，只是通知还在路上，对它松手不会有结果
+		else if (Has(TEXT("CalibDodge")) && !bDodged && Calibration->GetPointer() > 0.1f && Calibration->GetPointer() < 0.8f)
 		{
 			bDodged = true;
+			UE_LOG(LogIV, Display, TEXT("SMOKE LOCAL dodge at pointer %.2f"), Calibration->GetPointer());
 			Character->GetInteraction()->RequestStop();
 		}
 	}

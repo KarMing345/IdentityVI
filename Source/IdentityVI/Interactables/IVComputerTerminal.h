@@ -6,6 +6,7 @@
 
 /** 电脑。地图放 9 台，GameMode 每局启用 5 台。对应哪一位密码只有服务器知道。 */
 class UAudioComponent;
+class UPointLightComponent;
 
 UCLASS()
 class IDENTITYVI_API AIVComputerTerminal : public AIVInteractable
@@ -35,6 +36,8 @@ private:
 	UFUNCTION() void OnRep_State();
 
 	UPROPERTY(VisibleAnywhere, Category = "IV") TObjectPtr<UStaticMeshComponent> Screen;
+	/** 屏幕照在桌面和地上的光，颜色跟着状态变。 */
+	UPROPERTY(VisibleAnywhere, Category = "IV") TObjectPtr<UPointLightComponent> ScreenLight;
 	/** 学生在附近能听到的主机风扇声。 */
 	UPROPERTY(VisibleAnywhere, Category = "IV") TObjectPtr<UAudioComponent> Fan;
 

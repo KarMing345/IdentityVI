@@ -92,6 +92,7 @@ void AIVBookCart::OnRep_CartState()
 	if (CartState == EIVCartState::Dropped)
 	{
 		Mesh->SetRelativeTransform(DroppedMeshTransform);
+		SetAltVisual(true);
 		IVFeedback::PlayAt(*this, TEXT("Cart"), 3000.f);
 	}
 	else if (CartState == EIVCartState::Broken)
@@ -193,7 +194,7 @@ void AIVVent::OnInteractCompleted(const TArray<AIVCharacterBase*>& Participants)
 
 void AIVVent::RefreshVisual()
 {
-	SetMaterialByName(*Mesh, bOpen ? TEXT("VentOpen") : TEXT("Vent"));
+	SetAltVisual(bOpen);
 }
 
 void AIVVent::OnRep_Open()

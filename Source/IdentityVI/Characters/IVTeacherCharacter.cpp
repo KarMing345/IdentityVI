@@ -12,19 +12,18 @@
 #include "Core/IVPlayerState.h"
 #include "Data/IVMatchConfig.h"
 #include "Engine/World.h"
-#include "Engine/StaticMesh.h"
 #include "Net/UnrealNetwork.h"
-#include "UObject/ConstructorHelpers.h"
 #include "TimerManager.h"
 
 AIVTeacherCharacter::AIVTeacherCharacter()
 {
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	// 模型和握持角度在 BP_Teacher 里设置
 	RecordBook = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("RecordBook"));
-	RecordBook->SetupAttachment(GetMesh(), TEXT("hand_r"));
-	RecordBook->SetStaticMesh(Cube.Object);
-	RecordBook->SetRelativeScale3D(FVector(0.32, 0.05, 0.24));
+	RecordBook->SetupAttachment(GetMesh(), TEXT("hand_l"));
 	RecordBook->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Ruler = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Ruler"));
+	Ruler->SetupAttachment(GetMesh(), TEXT("hand_r"));
+	Ruler->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 }
 
 void AIVTeacherCharacter::PossessedBy(AController* NewController)

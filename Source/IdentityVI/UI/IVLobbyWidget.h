@@ -19,7 +19,6 @@ class UIVLobbyWidget : public UUserWidget
 
 public:
 	virtual void NativeOnInitialized() override;
-	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
 private:
 	struct FSlotView
@@ -36,7 +35,7 @@ private:
 	AIVLobbyGameState* GetLobby() const;
 
 	TArray<FSlotView> Slots;
-	float RefreshCountdown = 0.f;
+	FTimerHandle RefreshTimer;
 	UPROPERTY() TObjectPtr<UTextBlock> PlayersText;
 	UPROPERTY() TObjectPtr<UTextBlock> StatusText;
 	UPROPERTY() TObjectPtr<UIVButton> ReadyButton;

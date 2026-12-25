@@ -49,6 +49,8 @@ private:
 	// 坐标都是 1080p 设计坐标
 	void Label(const FString& Text, float X, float Y, int32 Size, const FLinearColor& Color, bool bCenter = false);
 	void Box(float X, float Y, float Width, float Height, const FLinearColor& Color);
+	/** 深色底、黄铜描边的面板。 */
+	void Panel(float X, float Y, float Width, float Height);
 	void Bar(float X, float Y, float Width, float Height, float Ratio, const FLinearColor& Color);
 	void Marker(const FVector& Location, const FString& Text, const FLinearColor& Color);
 	void AddToast(const FString& Text, const FLinearColor& Color);

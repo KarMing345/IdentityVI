@@ -57,6 +57,8 @@ private:
 	UPROPERTY(ReplicatedUsing = OnRep_CarriedStudent) TObjectPtr<AIVStudentCharacter> CarriedStudent;
 	/** 手里的记过簿。 */
 	UPROPERTY(VisibleAnywhere, Category = "IV") TObjectPtr<UStaticMeshComponent> RecordBook;
+	/** 攻击用的长木尺。 */
+	UPROPERTY(VisibleAnywhere, Category = "IV") TObjectPtr<UStaticMeshComponent> Ruler;
 	bool bAttacking = false;
 	FTimerHandle AttackTimer;
 };

@@ -4,7 +4,6 @@
 #include "Core/IVFeedback.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
-#include "UObject/ConstructorHelpers.h"
 
 AIVInteractable::AIVInteractable()
 {
@@ -13,30 +12,26 @@ AIVInteractable::AIVInteractable()
 	SetRootComponent(SceneRoot);
 	Mesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
 	Mesh->SetupAttachment(SceneRoot);
+	Visual = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Visual"));
+	Visual->SetupAttachment(SceneRoot);
+	Visual->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Interactable = CreateDefaultSubobject<UIVInteractableComponent>(TEXT("Interactable"));
 }
 
 void AIVInteractable::BeginPlay()
 {
 	Super::BeginPlay();
-	for (const TPair<UStaticMeshComponent*, FName>& Part : Parts)
-	{
-		SetMaterialByName(*Part.Key, Part.Value);
-	}
+	DefaultVisualMesh = Visual->GetStaticMesh();
 	RefreshVisual();
 }
 
-UStaticMeshComponent* AIVInteractable::AddPart(FName Name, const FVector& Location, const FVector& Scale, FName MaterialName)
+void AIVInteractable::SetAltVisual(bool bAlt)
 {
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
-	UStaticMeshComponent* Part = CreateDefaultSubobject<UStaticMeshComponent>(Name);
-	Part->SetupAttachment(SceneRoot);
-	Part->SetStaticMesh(Cube.Object);
-	Part->SetRelativeLocation(Location);
-	Part->SetRelativeScale3D(Scale);
-	Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	Parts.Emplace(Part, MaterialName);
-	return Part;
+	if (!DefaultVisualMesh)
+	{
+		DefaultVisualMesh = Visual->GetStaticMesh();	// 复制的状态可能比 BeginPlay 先到
+	}
+	Visual->SetStaticMesh(bAlt && AltVisualMesh ? AltVisualMesh : DefaultVisualMesh);
 }
 
 void AIVInteractable::SetMaterialByName(UStaticMeshComponent& Component, FName MaterialName)

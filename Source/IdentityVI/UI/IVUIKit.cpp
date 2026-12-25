@@ -34,13 +34,13 @@ namespace IVUI
 	{
 		const auto Shade = [&Color](float Factor)
 		{
-			return FSlateRoundedBoxBrush(FLinearColor(Color.R * Factor, Color.G * Factor, Color.B * Factor, 1.f), 6.f);
+			return FSlateRoundedBoxBrush(FLinearColor(Color.R * Factor, Color.G * Factor, Color.B * Factor, 1.f), 8.f, FLinearColor(Color.R * 0.55f, Color.G * 0.55f, Color.B * 0.55f, 1.f), 1.5f);
 		};
 		FButtonStyle Style;
 		Style.SetNormal(Shade(1.f));
-		Style.SetHovered(Shade(1.35f));
+		Style.SetHovered(Shade(1.18f));
 		Style.SetPressed(Shade(0.75f));
-		Style.SetDisabled(FSlateRoundedBoxBrush(FLinearColor(0.06f, 0.07f, 0.09f, 1.f), 6.f));
+		Style.SetDisabled(FSlateRoundedBoxBrush(FLinearColor(0.55f, 0.53f, 0.48f, 1.f), 8.f));
 		Style.SetNormalPadding(FMargin(16.f, 10.f));
 		Style.SetPressedPadding(FMargin(16.f, 11.f, 16.f, 9.f));
 		return Style;
@@ -65,7 +65,9 @@ namespace IVUI
 	{
 		UTextBlock* Block = Tree.ConstructWidget<UTextBlock>();
 		Block->SetText(FText::FromString(Text));
-		Block->SetFont(FCoreStyle::GetDefaultFontStyle("Regular", Size));
+		FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle(Size >= 18 ? "Bold" : "Regular", Size);
+		Font.LetterSpacing = Size >= 30 ? 60 : 0;	// 标题拉开字距
+		Block->SetFont(Font);
 		Block->SetColorAndOpacity(FSlateColor(Color));
 		Block->SetAutoWrapText(true);
 		Parent.AddChild(Block);
@@ -80,7 +82,8 @@ namespace IVUI
 		Button->OnPressedFn = MoveTemp(OnPressed);
 		Button->Label = Tree.ConstructWidget<UTextBlock>();
 		Button->Label->SetFont(FCoreStyle::GetDefaultFontStyle("Bold", 15));
-		Button->Label->SetColorAndOpacity(FSlateColor(IVUI::Ink));
+		// 浅色按钮配深色字，深色按钮配白字
+		Button->Label->SetColorAndOpacity(FSlateColor(Color.GetLuminance() > 0.5f ? IVUI::Ink : FLinearColor::White));
 		Button->SetLabel(Text);
 		Button->AddChild(Button->Label);
 		Parent.AddChild(Button);
@@ -107,7 +110,7 @@ namespace IVUI
 	UBorder* MakePanel(UWidgetTree& Tree, const FLinearColor& Color, float Padding)
 	{
 		UBorder* Border = Tree.ConstructWidget<UBorder>();
-		Border->SetBrush(FSlateRoundedBoxBrush(Color, 10.f));
+		Border->SetBrush(FSlateRoundedBoxBrush(Color, 12.f, IVUI::Trim, 2.5f));
 		Border->SetPadding(FMargin(Padding));
 		return Border;
 	}

@@ -8,11 +8,13 @@
 #include "Components/IVInteractionComponent.h"
 #include "Components/IVNoiseComponent.h"
 #include "Components/IVStudentStatusComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Core/IVFeedback.h"
 #include "Core/IVGameMode.h"
 #include "Core/IVPlayerState.h"
 #include "Data/IVMatchConfig.h"
 #include "Data/IVStudentRoleData.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Net/UnrealNetwork.h"
@@ -67,6 +69,21 @@ void AIVStudentCharacter::PostInitializeComponents()
 {
 	Super::PostInitializeComponents();
 	Status->OnStateChanged.AddUniqueDynamic(this, &AIVStudentCharacter::HandleStateChanged);
+}
+
+void AIVStudentCharacter::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	// 职业随 PlayerState 复制，到达时间不定，所以每帧比对一次
+	const UIVStudentRoleData& RoleData = GetRoleData();
+	if (RoleData.StudentRole != ShownRole)
+	{
+		ShownRole = RoleData.StudentRole;
+		if (USkeletalMesh* Look = RoleData.Mesh.LoadSynchronous())
+		{
+			GetMesh()->SetSkeletalMeshAsset(Look);
+		}
+	}
 }
 
 void AIVStudentCharacter::PossessedBy(AController* NewController)

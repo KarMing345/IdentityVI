@@ -18,18 +18,21 @@ void UIVMainMenuWidget::NativeOnInitialized()
 
 	UBorder* Root = Tree.ConstructWidget<UBorder>();
 	Root->SetBrushColor(IVUI::Background);
-	Root->SetHorizontalAlignment(HAlign_Center);
+	Root->SetHorizontalAlignment(HAlign_Left);	// 右边留给 3D 场景
+	Root->SetPadding(FMargin(90.f, 0.f, 0.f, 0.f));
 	Root->SetVerticalAlignment(VAlign_Center);
 	Tree.RootWidget = Root;
 
 	USizeBox* Size = Tree.ConstructWidget<USizeBox>();
-	Size->SetWidthOverride(920.f);
+	Size->SetWidthOverride(800.f);
 	Root->AddChild(Size);
 	UVerticalBox* Page = Tree.ConstructWidget<UVerticalBox>();
-	Size->AddChild(Page);
+	UBorder* Sheet = IVUI::MakePanel(Tree, IVUI::Sheet, 24.f);	// 整页放在一张纸上，文字不受背景影响
+	Size->AddChild(Sheet);
+	Sheet->AddChild(Page);
 
 	IVUI::AddText(Tree, *Page, TEXT("IDENTITY VI"), 44, IVUI::Accent, 0.f);
-	IVUI::AddText(Tree, *Page, TEXT("The library is closed. Find the password. Avoid the discipline teacher."), 15, IVUI::Muted, 24.f);
+	IVUI::AddText(Tree, *Page, TEXT("Hack five computers. Find the password. Avoid the discipline teacher."), 15, IVUI::Muted, 24.f);
 
 	UHorizontalBox* Columns = Tree.ConstructWidget<UHorizontalBox>();
 	Page->AddChild(Columns);

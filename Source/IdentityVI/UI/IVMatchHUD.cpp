@@ -27,10 +27,16 @@
 
 namespace
 {
-	const FLinearColor PanelColor(0.01f, 0.013f, 0.022f, 0.72f);
+	const FLinearColor PanelColor(0.012f, 0.045f, 0.11f, 0.78f);
+	// 画面很亮，对局界面用深蓝底配浅色字
+	const FLinearColor HudInk(1.f, 0.98f, 0.93f, 1.f);
+	const FLinearColor HudMuted(0.72f, 0.80f, 0.90f, 1.f);
+	const FLinearColor HudAccent(1.f, 0.66f, 0.10f, 1.f);
+	const FLinearColor HudReadyInk(0.30f, 0.95f, 0.42f, 1.f);
+	const FLinearColor HudTrim(1.f, 0.62f, 0.12f, 1.f);
 	const FLinearColor TrackColor(0.f, 0.f, 0.f, 0.6f);
 	const FLinearColor Red(0.90f, 0.10f, 0.07f, 1.f);
-	const FLinearColor Blue(0.20f, 0.60f, 1.f, 1.f);
+	const FLinearColor Blue(0.30f, 0.62f, 0.92f, 1.f);
 	const FLinearColor Orange(1.f, 0.50f, 0.08f, 1.f);
 
 	const TCHAR* StateText(EIVStudentState State)
@@ -51,10 +57,10 @@ namespace
 	{
 		switch (State)
 		{
-		case EIVStudentState::Healthy: return IVUI::Ink;
-		case EIVStudentState::Escaped: return IVUI::ReadyInk;
+		case EIVStudentState::Healthy: return HudInk;
+		case EIVStudentState::Escaped: return HudReadyInk;
 		case EIVStudentState::Warned: return Orange;
-		case EIVStudentState::Eliminated: return IVUI::Muted;
+		case EIVStudentState::Eliminated: return HudMuted;
 		default: return Red;
 		}
 	}
@@ -129,7 +135,7 @@ void AIVMatchHUD::DrawHUD()
 
 	if (Match->GetPhase() == EIVMatchPhase::WaitingForPlayers)
 	{
-		Label(TEXT("Waiting for everyone to load..."), ViewWidth * 0.5f, 500.f, 24, IVUI::Ink, true);
+		Label(TEXT("Waiting for everyone to load..."), ViewWidth * 0.5f, 500.f, 24, HudInk, true);
 		return;
 	}
 	DetectEvents(*Match, *Own);
@@ -151,7 +157,7 @@ void AIVMatchHUD::DrawHUD()
 	if (bTeacher)
 	{
 		DrawTeacherMarkers();
-		Box(ViewWidth * 0.5f - 3.f, 537.f, 6.f, 6.f, IVUI::Ink);
+		Box(ViewWidth * 0.5f - 3.f, 537.f, 6.f, 6.f, HudInk);
 	}
 	DrawSharedMarkers(*Match, bTeacher);
 	DrawTopBar(*Match, *Own);
@@ -163,7 +169,7 @@ void AIVMatchHUD::DrawHUD()
 	if (bSpectating)
 	{
 		Label(Own->GetStudentState() == EIVStudentState::Escaped ? TEXT("You escaped!") : TEXT("You are out"), ViewWidth * 0.5f, 850.f, 30, StateColor(Own->GetStudentState()), true);
-		Label(TEXT("Watching a teammate.  Left click: next teammate"), ViewWidth * 0.5f, 900.f, 18, IVUI::Ink, true);
+		Label(TEXT("Watching a teammate.  Left click: next teammate"), ViewWidth * 0.5f, 900.f, 18, HudInk, true);
 	}
 	else if (Character)
 	{
@@ -192,7 +198,7 @@ void AIVMatchHUD::DetectEvents(const AIVGameState& Match, const AIVPlayerState& 
 
 	if (Match.GetEscapedCount() > SeenEscaped)
 	{
-		AddToast(TEXT("A student escaped"), bTeacher ? Red : IVUI::ReadyInk);
+		AddToast(TEXT("A student escaped"), bTeacher ? Red : HudReadyInk);
 	}
 	SeenEscaped = Match.GetEscapedCount();
 
@@ -201,11 +207,11 @@ void AIVMatchHUD::DetectEvents(const AIVGameState& Match, const AIVPlayerState& 
 		SeenPhase = Match.GetPhase();
 		if (SeenPhase == EIVMatchPhase::Decoding)
 		{
-			AddToast(bTeacher ? TEXT("Class is over. Go and find them!") : TEXT("The teacher is moving!"), IVUI::Accent);
+			AddToast(bTeacher ? TEXT("Class is over. Go and find them!") : TEXT("The teacher is moving!"), HudAccent);
 		}
 		else if (SeenPhase == EIVMatchPhase::ExitPowered)
 		{
-			AddToast(bTeacher ? TEXT("The bell rings: the exits have power. You are faster!") : TEXT("The bell rings: type the password at an exit!"), IVUI::Accent);
+			AddToast(bTeacher ? TEXT("The bell rings: the exits have power. You are faster!") : TEXT("The bell rings: type the password at an exit!"), HudAccent);
 			IVFeedback::Play2D(this, TEXT("Bell"));
 		}
 	}
@@ -263,15 +269,15 @@ void AIVMatchHUD::DrawToasts()
 void AIVMatchHUD::DrawTopBar(const AIVGameState& Match, const AIVPlayerState& Own)
 {
 	const float Center = ViewWidth * 0.5f;
-	Box(Center - 260.f, 20.f, 520.f, 104.f, PanelColor);
+	Panel(Center - 260.f, 20.f, 520.f, 104.f);
 	if (Match.GetPhase() == EIVMatchPhase::Preparing)
 	{
-		Label(TEXT("GET READY"), Center, 28.f, 28, IVUI::Accent, true);
+		Label(TEXT("GET READY"), Center, 28.f, 28, HudAccent, true);
 	}
 	else
 	{
 		const int32 Seconds = FMath::CeilToInt32(Match.GetRemainingSeconds());
-		Label(FString::Printf(TEXT("%02d:%02d"), Seconds / 60, Seconds % 60), Center, 28.f, 28, Seconds <= 60 ? Red : IVUI::Ink, true);
+		Label(FString::Printf(TEXT("%02d:%02d"), Seconds / 60, Seconds % 60), Center, 28.f, 28, Seconds <= 60 ? Red : HudInk, true);
 	}
 
 	const int32 Total = UIVMatchConfig::Get(this).TerminalCount;
@@ -284,9 +290,9 @@ void AIVMatchHUD::DrawTopBar(const AIVGameState& Match, const AIVPlayerState& Ow
 	{
 		Objective = Match.GetPhase() == EIVMatchPhase::ExitPowered ? TEXT("Get out through an exit") : TEXT("Listen for humming computers and hack them");
 	}
-	Label(FString::Printf(TEXT("Computers %d/%d    Escaped %d"), Match.GetTerminalsCompleted(), Total, Match.GetEscapedCount()), Center, 70.f, 15, IVUI::Ink, true);
-	Label(Objective, Center, 96.f, 14, IVUI::Accent, true);
-	Label(TEXT("Esc / F10: menu"), ViewWidth - 180.f, 24.f, 13, IVUI::Muted);
+	Label(FString::Printf(TEXT("Computers %d/%d    Escaped %d"), Match.GetTerminalsCompleted(), Total, Match.GetEscapedCount()), Center, 70.f, 15, HudInk, true);
+	Label(Objective, Center, 96.f, 14, HudAccent, true);
+	Label(TEXT("Esc / F10: menu"), ViewWidth - 180.f, 24.f, 13, HudMuted);
 }
 
 void AIVMatchHUD::DrawPlayers(const AIVGameState& Match, const AIVPlayerState& Own)
@@ -300,9 +306,9 @@ void AIVMatchHUD::DrawPlayers(const AIVGameState& Match, const AIVPlayerState& O
 			continue;
 		}
 		const EIVStudentState StudentState = State->GetStudentState();
-		Box(24.f, Y, 300.f, 66.f, PanelColor);
+		Panel(24.f, Y, 300.f, 66.f);
 		Box(24.f, Y, 5.f, 66.f, StateColor(StudentState));
-		Label(State->GetPlayerName() + (State == &Own ? TEXT(" (you)") : TEXT("")), 42.f, Y + 6.f, 16, IVUI::Ink);
+		Label(State->GetPlayerName() + (State == &Own ? TEXT(" (you)") : TEXT("")), 42.f, Y + 6.f, 16, HudInk);
 		Label(FString::Printf(TEXT("%s - %s"), RoleText(*State), StateText(StudentState)), 42.f, Y + 32.f, 13, StateColor(StudentState));
 		if (const AIVStudentCharacter* Student = State->GetPawn<AIVStudentCharacter>())
 		{
@@ -312,7 +318,7 @@ void AIVMatchHUD::DrawPlayers(const AIVGameState& Match, const AIVPlayerState& O
 			}
 			else if (StudentState == EIVStudentState::Downed)
 			{
-				Bar(42.f, Y + 55.f, 270.f, 6.f, Student->GetHealTarget()->GetProgress(), IVUI::ReadyInk);
+				Bar(42.f, Y + 55.f, 270.f, 6.f, Student->GetHealTarget()->GetProgress(), HudReadyInk);
 			}
 		}
 		Y += 76.f;
@@ -324,21 +330,21 @@ void AIVMatchHUD::DrawPassword(const AIVPlayerState& Own)
 	const TArray<int32>& Digits = Own.GetRevealedDigits();
 	constexpr float Cell = 52.f;
 	const float Left = ViewWidth - 24.f - Digits.Num() * (Cell + 8.f);
-	Label(TEXT("EXIT PASSWORD"), Left, 64.f, 13, IVUI::Muted);
+	Label(TEXT("EXIT PASSWORD"), Left, 64.f, 13, HudMuted);
 	for (int32 Index = 0; Index < Digits.Num(); ++Index)
 	{
 		const bool bKnown = Digits[Index] != INDEX_NONE;
 		const float X = Left + Index * (Cell + 8.f);
-		Box(X, 88.f, Cell, 64.f, PanelColor);
-		Label(bKnown ? FString::FromInt(Digits[Index]) : FString(TEXT("_")), X + Cell * 0.5f, 96.f, 30, bKnown ? IVUI::Accent : IVUI::Muted, true);
+		Panel(X, 88.f, Cell, 64.f);
+		Label(bKnown ? FString::FromInt(Digits[Index]) : FString(TEXT("_")), X + Cell * 0.5f, 96.f, 30, bKnown ? HudAccent : HudMuted, true);
 	}
 }
 
 void AIVMatchHUD::DrawNoise(const AIVStudentCharacter& Student)
 {
 	const float Ratio = Student.GetNoise()->GetNoiseRatio();
-	Label(TEXT("NOISE  (running is loud, Ctrl to sneak)"), 24.f, 990.f, 13, IVUI::Muted);
-	Bar(24.f, 1016.f, 300.f, 16.f, Ratio, Ratio > 0.75f ? Red : Ratio > 0.4f ? Orange : IVUI::ReadyInk);
+	Label(TEXT("NOISE  (running is loud, Ctrl to sneak)"), 24.f, 990.f, 13, HudMuted);
+	Bar(24.f, 1016.f, 300.f, 16.f, Ratio, Ratio > 0.75f ? Red : Ratio > 0.4f ? Orange : HudReadyInk);
 }
 
 void AIVMatchHUD::DrawAbilities(const AIVCharacterBase& Character)
@@ -354,13 +360,13 @@ void AIVMatchHUD::DrawAbilities(const AIVCharacterBase& Character)
 		}
 		const float X = ViewWidth - 24.f - (Count - Index) * 170.f;
 		const float Remaining = Character.GetAbilities()->GetCooldownRemaining(Index);
-		Box(X, 970.f, 160.f, 72.f, PanelColor);
-		Label(FString::Printf(TEXT("%s  %s"), Keys[Index], *Classes[Index].GetDefaultObject()->DisplayName.ToString()), X + 80.f, 978.f, 15, Remaining > 0.f ? IVUI::Muted : IVUI::Ink, true);
-		Label(Remaining > 0.f ? FString::Printf(TEXT("%d s"), FMath::CeilToInt32(Remaining)) : FString(TEXT("READY")), X + 80.f, 1008.f, 16, Remaining > 0.f ? IVUI::Muted : IVUI::ReadyInk, true);
+		Panel(X, 970.f, 160.f, 72.f);
+		Label(FString::Printf(TEXT("%s  %s"), Keys[Index], *Classes[Index].GetDefaultObject()->DisplayName.ToString()), X + 80.f, 978.f, 15, Remaining > 0.f ? HudMuted : HudInk, true);
+		Label(Remaining > 0.f ? FString::Printf(TEXT("%d s"), FMath::CeilToInt32(Remaining)) : FString(TEXT("READY")), X + 80.f, 1008.f, 16, Remaining > 0.f ? HudMuted : HudReadyInk, true);
 	}
 	if (Character.IsA<AIVTeacherCharacter>())
 	{
-		Label(TEXT("Left click: attack"), 24.f, 1010.f, 15, IVUI::Muted);
+		Label(TEXT("Left click: attack"), 24.f, 1010.f, 15, HudMuted);
 	}
 }
 
@@ -374,11 +380,11 @@ void AIVMatchHUD::DrawInteraction(const AIVCharacterBase& Character)
 		return;
 	}
 	const float Center = ViewWidth * 0.5f;
-	Label(DescribeTarget(*Target->GetOwner(), Character.IsA<AIVTeacherCharacter>()), Center, 860.f, 20, IVUI::Ink, true);
+	Label(DescribeTarget(*Target->GetOwner(), Character.IsA<AIVTeacherCharacter>()), Center, 860.f, 20, HudInk, true);
 	const float Progress = Target->GetProgress();
 	if (Active || Progress > 0.f)
 	{
-		Bar(Center - 200.f, 900.f, 400.f, 14.f, Progress, Active ? IVUI::Accent : IVUI::Muted);
+		Bar(Center - 200.f, 900.f, 400.f, 14.f, Progress, Active ? HudAccent : HudMuted);
 	}
 }
 
@@ -396,11 +402,11 @@ void AIVMatchHUD::DrawCalibration(const AIVStudentCharacter& Student)
 		const float ZoneWidth = Calibration->GetZoneSize() * Width;
 		const float ZoneLeft = Left + Calibration->GetZoneStart() * Width;
 		const float PerfectWidth = ZoneWidth * UIVCalibrationComponent::PerfectRatio;
-		Box(Left - 6.f, Y - 6.f, Width + 12.f, 46.f, PanelColor);
+		Panel(Left - 6.f, Y - 6.f, Width + 12.f, 46.f);
 		Box(ZoneLeft, Y, ZoneWidth, 34.f, Blue);
-		Box(ZoneLeft + (ZoneWidth - PerfectWidth) * 0.5f, Y, PerfectWidth, 34.f, IVUI::ReadyInk);
-		Box(Left + Calibration->GetPointer() * Width - 3.f, Y - 10.f, 6.f, 54.f, IVUI::Ink);
-		Label(TEXT("Press SPACE in the coloured zone"), Center, Y - 48.f, 20, IVUI::Ink, true);
+		Box(ZoneLeft + (ZoneWidth - PerfectWidth) * 0.5f, Y, PerfectWidth, 34.f, HudReadyInk);
+		Box(Left + Calibration->GetPointer() * Width - 3.f, Y - 10.f, 6.f, 54.f, HudInk);
+		Label(TEXT("Press SPACE in the coloured zone"), Center, Y - 48.f, 20, HudInk, true);
 		return;
 	}
 	constexpr double FlashSeconds = 0.8;
@@ -408,7 +414,7 @@ void AIVMatchHUD::DrawCalibration(const AIVStudentCharacter& Student)
 	{
 		switch (Calibration->GetLastResult())
 		{
-		case EIVCalibrationResult::Perfect: Label(TEXT("PERFECT  +2%"), Center, Y, 26, IVUI::ReadyInk, true); break;
+		case EIVCalibrationResult::Perfect: Label(TEXT("PERFECT  +2%"), Center, Y, 26, HudReadyInk, true); break;
 		case EIVCalibrationResult::Normal: Label(TEXT("GOOD"), Center, Y, 24, Blue, true); break;
 		case EIVCalibrationResult::Failed: Label(TEXT("MISSED - the teacher heard it"), Center, Y, 24, Red, true); break;
 		default: break;
@@ -482,7 +488,7 @@ void AIVMatchHUD::DrawSharedMarkers(const AIVGameState& Match, bool bTeacher)
 	{
 		for (const AIVExitDoor* Door : TActorRange<AIVExitDoor>(GetWorld()))
 		{
-			Marker(Door->GetActorLocation() + FVector(0.0, 0.0, 200.0), Door->IsOpen() ? TEXT("EXIT - OPEN") : TEXT("EXIT"), IVUI::ReadyInk);
+			Marker(Door->GetActorLocation() + FVector(0.0, 0.0, 200.0), Door->IsOpen() ? TEXT("EXIT - OPEN") : TEXT("EXIT"), HudReadyInk);
 		}
 	}
 	if (bTeacher)
@@ -505,7 +511,7 @@ void AIVMatchHUD::DrawSharedMarkers(const AIVGameState& Match, bool bTeacher)
 		}
 		const FString Name = Student->GetPlayerState() ? Student->GetPlayerState()->GetPlayerName() : FString();
 		const bool bNeedsHelp = !IV::IsActiveState(State);
-		Marker(Student->GetActorLocation() + FVector(0.0, 0.0, 120.0), bNeedsHelp ? TEXT("HELP ") + Name : Name, bNeedsHelp ? Red : IVUI::Muted);
+		Marker(Student->GetActorLocation() + FVector(0.0, 0.0, 120.0), bNeedsHelp ? TEXT("HELP ") + Name : Name, bNeedsHelp ? Red : HudMuted);
 	}
 }
 
@@ -516,7 +522,8 @@ void AIVMatchHUD::DrawResult(const AIVGameState& Match, const AIVPlayerState& Ow
 	Box(0.f, 0.f, ViewWidth, 1080.f, FLinearColor(0.f, 0.f, 0.f, 0.6f));
 	const float Center = ViewWidth * 0.5f;
 	const float Left = Center - 560.f;
-	Box(Left, 180.f, 1120.f, 660.f, FLinearColor(IVUI::Panel.R, IVUI::Panel.G, IVUI::Panel.B, 0.95f));
+	Panel(Left, 180.f, 1120.f, 660.f);
+	Panel(Left + 8.f, 188.f, 1104.f, 644.f);
 
 	const EIVMatchResult Result = Match.GetResult();
 	const TCHAR* Title = TEXT("MATCH CANCELLED");
@@ -528,23 +535,23 @@ void AIVMatchHUD::DrawResult(const AIVGameState& Match, const AIVPlayerState& Ow
 	case EIVMatchResult::StudentPerfect: Title = TEXT("EVERY STUDENT ESCAPED"); break;
 	default: break;
 	}
-	Label(Title, Center, 210.f, 38, IVUI::Accent, true);
+	Label(Title, Center, 210.f, 38, HudAccent, true);
 	if (Result == EIVMatchResult::Aborted)
 	{
-		Label(TEXT("The teacher left the match."), Center, 280.f, 18, IVUI::Ink, true);
+		Label(TEXT("The teacher left the match."), Center, 280.f, 18, HudInk, true);
 	}
 	else if (Result != EIVMatchResult::None)
 	{
 		const bool bStudentsWon = Result == EIVMatchResult::StudentWin || Result == EIVMatchResult::StudentPerfect;
 		const bool bWon = bStudentsWon == (Own.GetTeam() == EIVTeam::Student);
-		Label(bWon ? TEXT("You won") : TEXT("You lost"), Center, 280.f, 22, bWon ? IVUI::ReadyInk : Red, true);
+		Label(bWon ? TEXT("You won") : TEXT("You lost"), Center, 280.f, 22, bWon ? HudReadyInk : Red, true);
 	}
 
 	const TCHAR* Headers[] = { TEXT("Player"), TEXT("Role"), TEXT("Result"), TEXT("Computers"), TEXT("Rescues"), TEXT("Hits"), TEXT("Detentions") };
 	const float Columns[] = { 40.f, 290.f, 480.f, 640.f, 770.f, 880.f, 970.f };
 	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Headers); ++Index)
 	{
-		Label(Headers[Index], Left + Columns[Index], 350.f, 14, IVUI::Muted);
+		Label(Headers[Index], Left + Columns[Index], 350.f, 14, HudMuted);
 	}
 	float Y = 390.f;
 	for (const APlayerState* Player : Match.PlayerArray)
@@ -565,11 +572,11 @@ void AIVMatchHUD::DrawResult(const AIVGameState& Match, const AIVPlayerState& Ow
 		}
 		for (int32 Index = 0; Index < UE_ARRAY_COUNT(Values); ++Index)
 		{
-			Label(Values[Index], Left + Columns[Index], Y, 17, Index == 2 && !bTeacher ? StateColor(State->GetStudentState()) : IVUI::Ink);
+			Label(Values[Index], Left + Columns[Index], Y, 17, Index == 2 && !bTeacher ? StateColor(State->GetStudentState()) : HudInk);
 		}
 		Y += 56.f;
 	}
-	Label(TEXT("Returning to the lobby..."), Center, 790.f, 16, IVUI::Muted, true);
+	Label(TEXT("Returning to the lobby..."), Center, 790.f, 16, HudMuted, true);
 }
 
 // ---------------------------------------------------------------- 绘制工具
@@ -588,6 +595,16 @@ void AIVMatchHUD::Box(float X, float Y, float Width, float Height, const FLinear
 	FCanvasTileItem Item(FVector2D(X * Scale, Y * Scale), FVector2D(Width * Scale, Height * Scale), Color);
 	Item.BlendMode = SE_BLEND_Translucent;
 	Canvas->DrawItem(Item);
+}
+
+void AIVMatchHUD::Panel(float X, float Y, float Width, float Height)
+{
+	constexpr float Edge = 2.f;
+	Box(X, Y, Width, Height, PanelColor);
+	Box(X, Y, Width, Edge, HudTrim);
+	Box(X, Y + Height - Edge, Width, Edge, HudTrim);
+	Box(X, Y + Edge, Edge, Height - Edge * 2.f, HudTrim);
+	Box(X + Width - Edge, Y + Edge, Edge, Height - Edge * 2.f, HudTrim);
 }
 
 void AIVMatchHUD::Bar(float X, float Y, float Width, float Height, float Ratio, const FLinearColor& Color)

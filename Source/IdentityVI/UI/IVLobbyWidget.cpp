@@ -11,6 +11,7 @@
 #include "Core/IVPlayerState.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "TimerManager.h"
 #include "Online/IVSessionSubsystem.h"
 #include "UI/IVUIKit.h"
 
@@ -40,13 +41,16 @@ void UIVLobbyWidget::NativeOnInitialized()
 	UBorder* Root = Tree.ConstructWidget<UBorder>();
 	Root->SetBrushColor(IVUI::Background);
 	Root->SetHorizontalAlignment(HAlign_Center);
-	Root->SetVerticalAlignment(VAlign_Center);
+	Root->SetVerticalAlignment(VAlign_Bottom);	// 四个角色站在卡片上方
+	Root->SetPadding(FMargin(0.f, 0.f, 0.f, 28.f));
 	Tree.RootWidget = Root;
 	USizeBox* Size = Tree.ConstructWidget<USizeBox>();
-	Size->SetWidthOverride(1080.f);
+	Size->SetWidthOverride(1290.f);
 	Root->AddChild(Size);
 	UVerticalBox* Page = Tree.ConstructWidget<UVerticalBox>();
-	Size->AddChild(Page);
+	UBorder* Sheet = IVUI::MakePanel(Tree, IVUI::Sheet, 24.f);	// 整页放在一张纸上，文字不受背景影响
+	Size->AddChild(Sheet);
+	Sheet->AddChild(Page);
 
 	const bool bHost = GetWorld()->GetNetMode() != NM_Client;
 	IVUI::AddText(Tree, *Page, TEXT("LOBBY"), 34, IVUI::Accent, 2.f);
@@ -123,17 +127,8 @@ void UIVLobbyWidget::NativeOnInitialized()
 	});
 	IVUI::SetSpacing(*Leave, FMargin(0.f));
 	Refresh();
-}
-
-void UIVLobbyWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
-{
-	Super::NativeTick(MyGeometry, InDeltaTime);
-	RefreshCountdown -= InDeltaTime;
-	if (RefreshCountdown <= 0.f)
-	{
-		RefreshCountdown = 0.2f;
-		Refresh();
-	}
+	// 不用 NativeTick：窗口被挡住或最小化时它会停，按钮状态就不更新了
+	GetWorld()->GetTimerManager().SetTimer(RefreshTimer, this, &UIVLobbyWidget::Refresh, 0.2f, true);
 }
 
 void UIVLobbyWidget::Refresh()

@@ -32,16 +32,20 @@ private:
 /** 菜单共用的外观。全部用 C++ 生成，正式 UI 可以以后换成 WBP。 */
 namespace IVUI
 {
-	inline const FLinearColor Background(0.012f, 0.016f, 0.028f, 1.f);
-	inline const FLinearColor Panel(0.035f, 0.045f, 0.07f, 1.f);
-	inline const FLinearColor Accent(0.85f, 0.55f, 0.12f, 1.f);
-	inline const FLinearColor Ink(0.90f, 0.90f, 0.86f, 1.f);
-	inline const FLinearColor Muted(0.48f, 0.51f, 0.56f, 1.f);
-	inline const FLinearColor Teacher(0.42f, 0.04f, 0.03f, 1.f);
-	inline const FLinearColor Student(0.03f, 0.16f, 0.36f, 1.f);
-	inline const FLinearColor Good(0.04f, 0.22f, 0.08f, 1.f);
-	inline const FLinearColor Start(0.45f, 0.18f, 0.02f, 1.f);
-	inline const FLinearColor ReadyInk(0.27f, 0.90f, 0.38f, 1.f);
+	inline const FLinearColor Background(0.f, 0.f, 0.f, 0.f);
+	inline const FLinearColor Panel(0.96f, 0.91f, 0.80f, 0.96f);
+	inline const FLinearColor Sheet(1.f, 0.97f, 0.89f, 0.88f);
+	inline const FLinearColor Accent(0.72f, 0.16f, 0.05f, 1.f);
+	inline const FLinearColor Ink(0.035f, 0.045f, 0.085f, 1.f);
+	inline const FLinearColor Muted(0.16f, 0.17f, 0.22f, 1.f);
+	inline const FLinearColor Teacher(0.80f, 0.17f, 0.12f, 1.f);
+	inline const FLinearColor Student(0.17f, 0.50f, 0.78f, 1.f);
+	inline const FLinearColor Good(0.16f, 0.52f, 0.27f, 1.f);
+	inline const FLinearColor Start(1.f, 0.55f, 0.06f, 1.f);
+	inline const FLinearColor ReadyInk(0.02f, 0.30f, 0.09f, 1.f);
+
+	/** 橙黄色描边。 */
+	inline const FLinearColor Trim(0.80f, 0.46f, 0.10f, 1.f);
 
 	FButtonStyle MakeButtonStyle(const FLinearColor& Color);
 

@@ -26,6 +26,7 @@ public:
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void PostInitializeComponents() override;
+	virtual void Tick(float DeltaSeconds) override;
 	virtual void PossessedBy(AController* NewController) override;
 	virtual bool CanAct() const override;
 
@@ -72,4 +73,6 @@ private:
 	TWeakObjectPtr<AActor> LastVault;
 	int32 VaultRepeatCount = 0;
 	FTimerHandle RecoveryTimer;
+	/** 目前穿的是哪个职业的模型。 */
+	EIVStudentRole ShownRole = EIVStudentRole::None;
 };

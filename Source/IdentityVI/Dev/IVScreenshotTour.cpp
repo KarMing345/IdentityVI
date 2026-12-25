@@ -1,0 +1,78 @@
+#include "Dev/IVScreenshotTour.h"
+
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/PlatformMisc.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "UnrealClient.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogIVTour, Log, All);
+
+bool UIVScreenshotTour::ShouldCreateSubsystem(UObject* Outer) const
+{
+#if UE_BUILD_SHIPPING
+	return false;
+#else
+	const UWorld* World = Cast<UWorld>(Outer);
+	return World && World->IsGameWorld() && FParse::Param(FCommandLine::Get(), TEXT("IVPhotos")) && Super::ShouldCreateSubsystem(Outer);
+#endif
+}
+
+void UIVScreenshotTour::OnWorldBeginPlay(UWorld& World)
+{
+	Super::OnWorldBeginPlay(World);
+	FString List;
+	FParse::Value(FCommandLine::Get(), TEXT("IVTour="), Folder);
+	FParse::Value(FCommandLine::Get(), TEXT("IVViews="), List, false);
+	List.ParseIntoArray(Views, TEXT(";"));
+}
+
+void UIVScreenshotTour::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+	APlayerController* Player = GetWorld()->GetFirstPlayerController();
+	if (!Player || Views.IsEmpty())
+	{
+		return;
+	}
+	if (Index >= Views.Num())
+	{
+		FPlatformMisc::RequestExit(false);
+		return;
+	}
+	TArray<FString> Parts;
+	Views[Index].ParseIntoArray(Parts, TEXT(","));
+	const bool bOwnCamera = Parts.Num() >= 6;	// 只给名称 = 用场景本来的画面
+	if (bOwnCamera)
+	{
+		if (!Camera)
+		{
+			ACameraActor* Actor = GetWorld()->SpawnActor<ACameraActor>();
+			Actor->GetCameraComponent()->SetFieldOfView(90.f);
+			Actor->GetCameraComponent()->SetConstraintAspectRatio(false);
+			Camera = Actor;
+		}
+		Camera->SetActorLocationAndRotation(FVector(FCString::Atod(*Parts[1]), FCString::Atod(*Parts[2]), FCString::Atod(*Parts[3])),
+			FRotator(FCString::Atod(*Parts[4]), FCString::Atod(*Parts[5]), 0.0));
+		Player->SetViewTarget(Camera);
+	}
+
+	Elapsed += DeltaTime;
+	// 第一张多等一会儿，让着色器和贴图加载完；之后等雾和抗锯齿稳定
+	const float Settle = Index == 0 ? 8.f : 2.f;
+	if (!bShot && Elapsed > Settle)
+	{
+		FScreenshotRequest::RequestScreenshot(Folder / Parts[0] + TEXT(".png"), true, false);
+		UE_LOG(LogIVTour, Display, TEXT("TOUR %s  frame %.1f ms"), *Parts[0], DeltaTime * 1000.f);
+		bShot = true;
+	}
+	else if (bShot && Elapsed > Settle + 0.6f)
+	{
+		bShot = false;
+		Elapsed = 0.f;
+		++Index;
+	}
+}
