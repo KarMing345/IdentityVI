@@ -355,7 +355,7 @@ namespace IVUI
 				AddText(Tree, *Line, Row.Value, 12, TextColor, 0.f);
 			}
 		};
-		const TPair<const TCHAR*, const TCHAR*> Everyone[] = { { TEXT("WASD"), TEXT("Move") }, { TEXT("Mouse"), TEXT("Look around") }, { TEXT("E"), TEXT("Interact. Tap for counters and carts, hold for the rest") }, { TEXT("Tab"), TEXT("Big map") }, { TEXT("Esc"), TEXT("Menu") } };
+		const TPair<const TCHAR*, const TCHAR*> Everyone[] = { { TEXT("WASD"), TEXT("Move") }, { TEXT("Mouse"), TEXT("Look around") }, { TEXT("E"), TEXT("Interact. Tap to hack, climb or push, hold for the rest") }, { TEXT("Tab"), TEXT("Big map") }, { TEXT("Esc"), TEXT("Menu") } };
 		const TPair<const TCHAR*, const TCHAR*> Students[] = { { TEXT("Ctrl"), TEXT("Sneak, makes no noise") }, { TEXT("Space"), TEXT("Timing check while hacking") }, { TEXT("Q"), TEXT("Your ability") }, { TEXT("0-9"), TEXT("Type digits at an exit") } };
 		const TPair<const TCHAR*, const TCHAR*> Teachers[] = { { TEXT("Left click"), TEXT("Swing the ruler") }, { TEXT("Q"), TEXT("Roll call") }, { TEXT("F"), TEXT("No running!") }, { TEXT("E"), TEXT("Pick up, then seat in a red chair") } };
 		Keys(TEXT("Everyone"), Lamp, Everyone);

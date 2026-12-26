@@ -77,7 +77,7 @@ namespace
 	{
 		if (Target.IsA<AIVComputerTerminal>())
 		{
-			return { TEXT("IconComputer"), TEXT("Hack the computer") };
+			return { TEXT("IconComputer"), TEXT("Hack the computer"), false };
 		}
 		if (const AIVExitDoor* Door = Cast<AIVExitDoor>(&Target))
 		{
@@ -737,7 +737,13 @@ void AIVMatchHUD::DrawInteraction(const AIVCharacterBase& Character, const AIVPl
 	{
 		return;
 	}
-	const FPrompt Prompt = DescribeTarget(*Target->GetOwner(), Character.IsA<AIVTeacherCharacter>());
+	FPrompt Prompt = DescribeTarget(*Target->GetOwner(), Character.IsA<AIVTeacherCharacter>());
+	// 按一次的动作开始以后，E 就没用了，不再显示按键
+	const bool bShowKey = Prompt.bHold || !Active;
+	if (Active && Target->GetOwner()->IsA<AIVComputerTerminal>())
+	{
+		Prompt.Text = TEXT("Hacking...  walk away to stop");
+	}
 	const float Center = ViewWidth * 0.5f;
 	constexpr float Y = 880.f;
 	const float Progress = Target->GetProgress();
@@ -745,13 +751,16 @@ void AIVMatchHUD::DrawInteraction(const AIVCharacterBase& Character, const AIVPl
 	const FString Percent = FString::Printf(TEXT("%d%%"), FMath::RoundToInt32(Progress * 100.f));
 	const float ActionWidth = TextWidth(Prompt.Text, 17.f);
 	const float HoldWidth = TextWidth(Prompt.bHold ? TEXT("HOLD") : TEXT("PRESS"), 10.f);
-	const float Width = FMath::Max(ActionWidth + HoldWidth + 152.f, bBar ? 440.f : 0.f);
+	const float Width = FMath::Max(ActionWidth + (bShowKey ? HoldWidth + 152.f : 90.f), bBar ? 440.f : 0.f);
 	const float X = Center - Width * 0.5f;
 	const float Height = bBar ? 92.f : 60.f;
 	Panel(X, Y - 30.f, Width, Height, 26.f, Active ? Lamp : IVUI::LineColor);
-	Label(Prompt.bHold ? TEXT("HOLD") : TEXT("PRESS"), X + 22.f, Y, 10.f, Muted);
-	const float KeyWidth = Key(TEXT("E"), X + 32.f + HoldWidth, Y, 16.f, Active != nullptr);
-	const float TextLeft = X + HoldWidth + KeyWidth + 82.f;
+	float TextLeft = X + 62.f;
+	if (bShowKey)
+	{
+		Label(Prompt.bHold ? TEXT("HOLD") : TEXT("PRESS"), X + 22.f, Y, 10.f, Muted);
+		TextLeft = X + HoldWidth + Key(TEXT("E"), X + 32.f + HoldWidth, Y, 16.f, Active != nullptr) + 82.f;
+	}
 	Icon(Prompt.Icon, TextLeft - 24.f, Y, 24.f, Lamp);
 	Label(Prompt.Text, TextLeft, Y, 17.f, Cream);
 	if (bBar)

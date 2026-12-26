@@ -82,7 +82,7 @@ void UIVCalibrationComponent::TickServer()
 	{
 		if (bPending)
 		{
-			// 自己松手逃避算失败；电脑刚好完成、或被老师打断则不罚
+			// 自己走开逃避算失败；电脑刚好完成、或被老师打断则不罚
 			const bool bDodged = IsValid(Terminal) && !Terminal->IsCompleted() && GetStudent().GetStatus()->IsActive();
 			Resolve(bDodged ? EIVCalibrationResult::Failed : EIVCalibrationResult::None);
 		}

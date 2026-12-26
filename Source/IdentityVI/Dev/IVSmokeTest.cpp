@@ -453,10 +453,20 @@ void UIVSmokeTest::BuildMechanicsSteps()
 		LargestGain = LargestLoss = 0.f;
 	};
 
-	Steps.Add({ TEXT("perfect calibration gives bonus progress"),
+	Steps.Add({ TEXT("one tap keeps hacking"),
 		[=, this]
 		{
 			PlaceNear(Scholar, Terminal->GetActorLocation(), 130.0);
+			GiveOrders(TEXT("Scholar=Tap"));
+		},
+		[=, this]
+		{
+			return GetWorld()->GetTimeSeconds() - StepStartTime > 2.0 && Terminal->GetInteractable()->GetProgress() > 0.f
+				&& Scholar->GetInteraction()->GetActiveTarget() == Terminal->GetInteractable();
+		} });
+	Steps.Add({ TEXT("perfect calibration gives bonus progress"),
+		[=, this]
+		{
 			ResetTrack();
 			GiveOrders(TEXT("Scholar=Interact,CalibPerfect"));
 		},
@@ -467,11 +477,15 @@ void UIVSmokeTest::BuildMechanicsSteps()
 	Steps.Add({ TEXT("ignored calibration counts as a miss"),
 		[=, this] { ResetTrack(); GiveOrders(TEXT("Scholar=Interact")); },
 		[=, this] { Track(); return LargestLoss > 0.01f && GetWorld()->GetTimeSeconds() - StepStartTime > 2.0; } });
-	Steps.Add({ TEXT("letting go during calibration counts as a miss"),
+	Steps.Add({ TEXT("walking away during calibration counts as a miss"),
 		[=, this] { ResetTrack(); GiveOrders(TEXT("Scholar=Interact,CalibDodge")); },
 		[=, this] { Track(); return LargestLoss > 0.01f && !Scholar->GetInteraction()->GetActiveTarget(); } });
 	Steps.Add({ TEXT("focus doubles the calibration zone"),
-		[=, this] { GiveOrders(TEXT("Scholar=Ability0,Interact,CalibPerfect")); },
+		[=, this]
+		{
+			PlaceNear(Scholar, Terminal->GetActorLocation(), 130.0);
+			GiveOrders(TEXT("Scholar=Ability0,Interact,CalibPerfect"));
+		},
 		[=]
 		{
 			return Scholar->GetAbilities()->GetCooldownRemaining(0) > 0.f
@@ -698,6 +712,7 @@ void UIVSmokeTest::TickOrders(AIVPlayerController& Player)
 			{
 				OwnOrders = NewOrders;
 				bDodged = false;
+				bTapped = false;
 			}
 		}
 	}
@@ -742,13 +757,17 @@ void UIVSmokeTest::TickOrders(AIVPlayerController& Player)
 		{
 			Calibration->Submit();
 		}
-		// 指针到头的校准可能已被服务器判定完，只是通知还在路上，对它松手不会有结果
-		else if (Has(TEXT("CalibDodge")) && !bDodged && Calibration->GetPointer() > 0.1f && Calibration->GetPointer() < 0.8f)
+		// 指针到头的校准可能已被服务器判定完，只是通知还在路上，这时走开不会有结果
+		else if (Has(TEXT("CalibDodge")) && !bDodged && Calibration->GetPointer() > 0.1f && Calibration->GetPointer() < 0.4f)
 		{
 			bDodged = true;
 			UE_LOG(LogIV, Display, TEXT("SMOKE LOCAL dodge at pointer %.2f"), Calibration->GetPointer());
-			Character->GetInteraction()->RequestStop();
 		}
+	}
+	// 按一次的目标松手不会停，要真的走开
+	if (const UIVInteractableComponent* Active = Character->GetInteraction()->GetActiveTarget(); bDodged && Active)
+	{
+		Character->AddMovementInput((Character->GetActorLocation() - Active->GetOwner()->GetActorLocation()).GetSafeNormal2D());
 	}
 	if (!bSlowTick)
 	{
