@@ -26,6 +26,8 @@ public:
 
 	/** 由输入调用。 */
 	void RequestStart();
+	/** 跑向柜台时稍早按下也算数：在这段时间内一碰到"按一次"的目标就开始。返回 true 表示已经开始。 */
+	bool TryStartTap();
 	void RequestStop();
 
 	/** 站在门的键盘前时，由 UI 数字键调用。 */

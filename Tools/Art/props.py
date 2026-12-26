@@ -351,10 +351,10 @@ def fairy_lights():
 
 
 # ------------------------------------------------------------------ architecture
-def wall_face(u0, u1, windows, doors, thick, side):
+def wall_face(u0, u1, windows, doors, vaults, thick, side):
     """
     One visible face of a wall: white paint above a mint-green dado. Local space: u along Y, wall core x in [-thick, 0], room on +X.
-    windows / doors: centres along u.
+    windows / doors / vaults: centres along u. The vault counters are separate models that stand in their openings.
     """
     H, parts, dado = L.VISUAL_HEIGHT, [], 100
 
@@ -362,7 +362,7 @@ def wall_face(u0, u1, windows, doors, thick, side):
         if b - a > 0.5 and z1 - z0 > 0.5:
             parts.append(box(x - t / 2, (a + b) / 2, (z0 + z1) / 2, t, b - a, z1 - z0, mat, c, bevel))
 
-    openings = [(w - L.WINDOW_WIDTH / 2, w + L.WINDOW_WIDTH / 2, L.WINDOW_SILL, L.WINDOW_TOP) for w in windows] + [(d - 150, d + 150, 0, L.DOOR_HEIGHT) for d in doors]
+    openings = [(w - L.WINDOW_WIDTH / 2, w + L.WINDOW_WIDTH / 2, L.WINDOW_SILL, L.WINDOW_TOP) for w in windows] + [(d - 150, d + 150, 0, L.DOOR_HEIGHT) for d in doors] + [(v - L.VAULT_HALF - 6, v + L.VAULT_HALF + 6, 0, L.DOOR_HEIGHT) for v in vaults]
     cursor = u0
     for a, b, sill, top in sorted(openings) + [(u1, u1, 0, 0)]:
         rect(cursor, a, 0, H)
@@ -539,9 +539,9 @@ def architecture():
         cuts = [start] + [c for c in ([900, 2700] if vertical else [2000, 4000]) if start < c < end] + [end]
         for a, b in zip(cuts, cuts[1:]):
             for face in ((side,) if side else (1, -1)):
-                win, dr = [w for w in windows if a <= w <= b], [g for g in gaps if a <= g <= b]
+                win, dr, vt = ([p for p in places if a <= p <= b] for places in (windows, gaps, L.vaults_on(run)))
                 thick = 30 if side else 10
-                parts = list(_flat(wall_face(a, b, win, dr, thick, face)))
+                parts = list(_flat(wall_face(a, b, win, dr, vt, thick, face)))
                 base = 10 if side else 10
                 for p in parts:
                     if vertical:

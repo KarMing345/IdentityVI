@@ -81,6 +81,7 @@ private:
 	bool bMechanics = false;
 	bool bSpectateLogged = false;
 	bool bDodged = false;
+	bool bTapped = false;
 	bool bCalibrationShot = false;
 	bool bResultShot = false;
 	double NextOrderTime = 0.0;

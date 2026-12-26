@@ -27,6 +27,9 @@ public:
 	/** 单人完成所需秒数；<= 0 表示按下立即完成。 */
 	virtual float GetInteractSeconds(const AIVCharacterBase& Character) const PURE_VIRTUAL(IIVInteractionRules::GetInteractSeconds, return 0.f;);
 
+	/** 按一次就会做完，不用一直按着；走开或被打断才会停。 */
+	virtual bool IsTapInteraction() const { return false; }
+
 	/** 该角色此刻的效率倍率；0 表示占着位置但没有进度。仅服务器。 */
 	virtual float GetWorkRate(const AIVCharacterBase& Character, int32 NumParticipants) const { return 1.f; }
 
@@ -65,6 +68,7 @@ public:
 
 	bool CanInteract(const AIVCharacterBase& Character) const;
 	bool IsInRange(const AIVCharacterBase& Character) const;
+	bool IsTap() const { return GetRules()->IsTapInteraction(); }
 	bool HasLineOfSight(const AIVCharacterBase& Character) const;
 
 	/** 0–1，所有客户端可读，用于进度条。 */

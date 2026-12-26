@@ -529,11 +529,19 @@ void UIVSmokeTest::BuildMechanicsSteps()
 
 	Steps.Add({ TEXT("runner stops"), [this] { GiveOrders(TEXT("Athlete=")); },
 		[=, this] { return Athlete->GetVelocity().IsNearlyZero() && GetWorld()->GetTimeSeconds() - StepStartTime > 0.5; } });
-	Steps.Add({ TEXT("three vaults block the vault point"),
+	Steps.Add({ TEXT("one tap is enough to climb over"),
 		[=, this]
 		{
 			PlaceNear(Teacher, TeacherHome, 0.0);
 			PlaceNear(Athlete, Vault->GetActorLocation() + Vault->GetActorForwardVector() * 100.0, 0.0);
+			GiveOrders(TEXT("Athlete=Tap"));
+		},
+		[=] { return FVector::DotProduct(Athlete->GetActorLocation() - Vault->GetActorLocation(), Vault->GetActorForwardVector()) < -50.0; } });
+	Steps.Add({ TEXT("three vaults block the vault point"),
+		[=, this]
+		{
+			// 上一步已经翻过一次，从对面开始，再翻两次就到上限
+			PlaceNear(Athlete, Vault->GetActorLocation() - Vault->GetActorForwardVector() * 100.0, 0.0);
 			GiveOrders(TEXT("Athlete=Interact"));
 		},
 		[=] { return Athlete->IsVaultBlocked(Vault) && FVector::DotProduct(Athlete->GetActorLocation() - Vault->GetActorLocation(), Vault->GetActorForwardVector()) < -50.0; } });
@@ -755,7 +763,16 @@ void UIVSmokeTest::TickOrders(AIVPlayerController& Player)
 		Character->GetAbilities()->ServerActivate(1);
 	}
 	UIVInteractionComponent* Interaction = Character->GetInteraction();
-	if (Has(TEXT("Interact")) && !bDodged)
+	if (Has(TEXT("Tap")))
+	{
+		if (!bTapped && Interaction->FindBestTarget())
+		{
+			bTapped = true;
+			Interaction->RequestStart();
+			Interaction->RequestStop();	// 马上放开
+		}
+	}
+	else if (Has(TEXT("Interact")) && !bDodged)
 	{
 		if (!Interaction->GetActiveTarget() && Interaction->FindBestTarget())
 		{

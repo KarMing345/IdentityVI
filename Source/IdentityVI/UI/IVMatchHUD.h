@@ -57,6 +57,13 @@ private:
 	void DrawIntro(const AIVPlayerState& Own);
 	void DrawSpectating(const AIVPlayerState& Own);
 	void DrawTeacherMarkers();
+	/** 学生：最近的电脑一直指路，其他的在视野里才显示。 */
+	void DrawComputerMarkers(const AIVCharacterBase* Character);
+	/** 老师靠近时，标出附近能翻的柜台和能推的书车。 */
+	void DrawEscapeMarkers(const AIVStudentCharacter& Student);
+	/** 平时是右边的小地图；按住 Tab 放大到画面中间。 */
+	void DrawMap(const AIVGameState& Match, bool bTeacher);
+	void CollectMap();
 	void DrawSharedMarkers(const AIVGameState& Match, bool bTeacher);
 	void DrawToasts();
 	void DrawResult(const AIVGameState& Match, const AIVPlayerState& Own);
@@ -69,6 +76,8 @@ private:
 	/** 圆角矩形：把一张贴图切成九块。 */
 	void NineSlice(const TCHAR* Name, float X, float Y, float Width, float Height, float Corner, const FLinearColor& Color);
 	void Round(float X, float Y, float Width, float Height, float Radius, const FLinearColor& Color);
+	/** 纯色方块，没有圆角。 */
+	void Block(float X, float Y, float Width, float Height, const FLinearColor& Color);
 	/** 深色玻璃底、细描边、柔和阴影。 */
 	void Panel(float X, float Y, float Width, float Height, float Radius, const FLinearColor& Outline);
 	void Disc(float CenterX, float CenterY, float Radius, const FLinearColor& Color);
@@ -106,6 +115,11 @@ private:
 	double LastHeartbeat = -10.0;
 	FLinearColor FlashColor = FLinearColor::Transparent;
 	double FlashTime = -10.0;
+
+	/** 地图上的墙和书架（世界坐标），进场时从带标签的碰撞盒收集一次。 */
+	TArray<FBox2D> MapWalls;
+	TArray<FBox2D> MapShelves;
+	FBox2D MapBounds = FBox2D(ForceInit);
 
 	UPROPERTY() TObjectPtr<UMaterialInterface> HighlightMaterial;
 	TWeakObjectPtr<AActor> Highlighted;

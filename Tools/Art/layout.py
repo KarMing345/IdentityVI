@@ -15,7 +15,10 @@ CHAIRS = [(1500, 3200), (2850, 3450), (5000, 3600), (1500, 1300), (3500, 2300), 
 # (x, y, yaw of the passage); all stand in doorways
 CARTS = [(2000, 1800, 0), (2000, 3600, 0), (4000, 1500, 0), (4000, 3300, 0), (1000, 2700, 90),
          (3000, 2700, 90), (5000, 2700, 90), (600, 900, 90), (3000, 900, 90), (5400, 900, 90)]
-VAULTS = [(700, 1900, 0), (1200, 2250, 0), (700, 3700, 90), (2950, 3950, 0), (3400, 1200, 90), (5300, 3800, 0), (2200, 450, 0), (4900, 450, 0)]
+# Counters built into the inner walls: a student climbs through, the teacher has to run to the nearest doorway.
+VAULTS = [(2000, 4150, 0), (2000, 1250, 0), (4000, 3900, 0), (4000, 2150, 0), (1550, 2700, 90), (2450, 2700, 90), (4450, 2700, 90), (1250, 900, 90), (4650, 900, 90),
+          (435, 3800, 90), (5565, 3800, 90)]      # the last two are gaps in a row of tall shelves
+VAULT_HALF = 120        # half the width of the opening
 VENTS = [(2300, 4200), (1800, 1100), (5750, 2400)]
 DOORS = [(3000, 0, -90), (3000, 4500, 90)]      # local +X points outside
 # (x, y, size x, size y, height)
@@ -23,6 +26,7 @@ SHELVES = [
     (2700, 4100, 60, 500, 250), (3100, 3300, 60, 500, 250), (3250, 3950, 60, 400, 250), (2500, 3600, 400, 60, 250), (3600, 3000, 400, 60, 250),
     (4500, 2300, 60, 400, 250), (4900, 1700, 60, 700, 250), (5300, 2200, 60, 600, 250), (5200, 1250, 400, 60, 250),
     (400, 3400, 60, 400, 120), (1050, 4100, 500, 60, 120), (1500, 3700, 60, 300, 120),
+    (165, 3800, 300, 60, 250), (705, 3800, 300, 60, 250), (5835, 3800, 300, 60, 250), (5295, 3800, 300, 60, 250),
     (500, 2300, 300, 60, 120), (1500, 1800, 60, 300, 120), (3600, 1700, 60, 300, 120), (4700, 3100, 60, 400, 250), (900, 450, 60, 300, 120), (3800, 500, 60, 300, 120),
 ]
 WINDOW_WIDTH, WINDOW_SILL, WINDOW_TOP = 190, 95, 350
@@ -38,19 +42,26 @@ def wall_runs():
     ]
 
 
+def vaults_on(run):
+    """Positions along this wall where a vault counter is built in."""
+    fixed, vertical = run[0], run[4]
+    return [y if vertical else x for x, y, yaw in VAULTS if (yaw == 0) == vertical and (x if vertical else y) == fixed]
+
+
 def wall_segments():
     """Collision boxes (centre x, centre y, size x, size y, is lintel)."""
     out = []
-    for fixed, start, end, gaps, vertical, _ in wall_runs():
+    for run in wall_runs():
+        fixed, start, end, gaps, vertical, _ = run
         cursor = start
-        for gap in sorted(gaps) + [None]:
-            stop = end if gap is None else gap - 150
+        for gap, half in sorted([(g, 150) for g in gaps] + [(v, VAULT_HALF) for v in vaults_on(run)]) + [(None, 0)]:
+            stop = end if gap is None else gap - half
             if stop > cursor:
                 mid, length = (cursor + stop) / 2, stop - cursor
                 out.append((fixed, mid, 20, length, False) if vertical else (mid, fixed, length, 20, False))
             if gap is not None:
-                out.append((fixed, gap, 20, 300, True) if vertical else (gap, fixed, 300, 20, True))
-                cursor = gap + 150
+                out.append((fixed, gap, 20, half * 2, True) if vertical else (gap, fixed, half * 2, 20, True))
+                cursor = gap + half
     return out
 
 

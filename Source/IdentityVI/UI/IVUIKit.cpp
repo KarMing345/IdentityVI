@@ -322,7 +322,7 @@ namespace IVUI
 	{
 		struct FStep { const TCHAR* Icon; const TCHAR* Title; const TCHAR* Detail; FLinearColor Color; };
 		const FStep Steps[] = {
-			{ TEXT("IconComputer"), TEXT("Hack 5 computers"), TEXT("Follow the humming sound. Each one gives a digit."), Sky },
+			{ TEXT("IconComputer"), TEXT("Hack 5 computers"), TEXT("Follow the blue markers. Each one gives a digit."), Sky },
 			{ TEXT("IconQuiet"), TEXT("Stay quiet"), TEXT("Running fills the noise bar. When it is full, the teacher sees you."), Lamp },
 			{ TEXT("IconHelp"), TEXT("Help each other"), TEXT("Heal, and rescue friends from the red chairs."), Mint },
 			{ TEXT("IconExit"), TEXT("Type the password"), TEXT("Two or more students must get out."), Teal },
@@ -355,7 +355,7 @@ namespace IVUI
 				AddText(Tree, *Line, Row.Value, 12, TextColor, 0.f);
 			}
 		};
-		const TPair<const TCHAR*, const TCHAR*> Everyone[] = { { TEXT("WASD"), TEXT("Move") }, { TEXT("Mouse"), TEXT("Look around") }, { TEXT("E"), TEXT("Interact, most need holding") }, { TEXT("Esc"), TEXT("Menu") } };
+		const TPair<const TCHAR*, const TCHAR*> Everyone[] = { { TEXT("WASD"), TEXT("Move") }, { TEXT("Mouse"), TEXT("Look around") }, { TEXT("E"), TEXT("Interact. Tap for counters and carts, hold for the rest") }, { TEXT("Tab"), TEXT("Big map") }, { TEXT("Esc"), TEXT("Menu") } };
 		const TPair<const TCHAR*, const TCHAR*> Students[] = { { TEXT("Ctrl"), TEXT("Sneak, makes no noise") }, { TEXT("Space"), TEXT("Timing check while hacking") }, { TEXT("Q"), TEXT("Your ability") }, { TEXT("0-9"), TEXT("Type digits at an exit") } };
 		const TPair<const TCHAR*, const TCHAR*> Teachers[] = { { TEXT("Left click"), TEXT("Swing the ruler") }, { TEXT("Q"), TEXT("Roll call") }, { TEXT("F"), TEXT("No running!") }, { TEXT("E"), TEXT("Pick up, then seat in a red chair") } };
 		Keys(TEXT("Everyone"), Lamp, Everyone);

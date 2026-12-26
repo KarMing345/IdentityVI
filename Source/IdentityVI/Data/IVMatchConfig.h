@@ -101,7 +101,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Props") float CartDropSeconds = 0.6f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Props") float CartBreakSeconds = 2.f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Props") float CartStunSeconds = 2.f;
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Props") float StudentVaultSeconds = 0.9f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Props") float StudentVaultSeconds = 0.6f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Props") float TeacherVaultSeconds = 1.6f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Props") int32 VaultRepeatLimit = 3;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Props") float VaultBlockSeconds = 20.f;

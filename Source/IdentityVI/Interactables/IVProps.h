@@ -32,6 +32,7 @@ public:
 
 	virtual bool CanInteract(const AIVCharacterBase& Character) const override;
 	virtual float GetInteractSeconds(const AIVCharacterBase& Character) const override;
+	virtual bool IsTapInteraction() const override { return true; }
 	virtual float GetWorkRate(const AIVCharacterBase& Character, int32 NumParticipants) const override;
 	virtual void OnInteractCompleted(const TArray<AIVCharacterBase*>& Participants) override;
 
@@ -46,7 +47,7 @@ private:
 	UPROPERTY(ReplicatedUsing = OnRep_CartState) EIVCartState CartState = EIVCartState::Standing;
 };
 
-/** 翻越点：矮桌、柜台。同一学生连翻同一处太多次会暂时封闭。 */
+/** 翻越点：开在墙上或书架之间的柜台。学生翻过去，老师要绕路或慢慢翻。同一学生连翻同一处太多次会暂时封闭。 */
 UCLASS()
 class IDENTITYVI_API AIVVaultPoint : public AIVInteractable
 {
@@ -57,6 +58,7 @@ public:
 
 	virtual bool CanInteract(const AIVCharacterBase& Character) const override;
 	virtual float GetInteractSeconds(const AIVCharacterBase& Character) const override;
+	virtual bool IsTapInteraction() const override { return true; }
 	virtual float GetWorkRate(const AIVCharacterBase& Character, int32 NumParticipants) const override;
 	virtual void OnInteractCompleted(const TArray<AIVCharacterBase*>& Participants) override;
 

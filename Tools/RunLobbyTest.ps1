@@ -15,7 +15,7 @@ Get-ChildItem $logs -Filter *.log | Remove-Item -Force -Confirm:$false
 Remove-Item "$logs\code.txt" -ErrorAction SilentlyContinue
 
 function Start-Instance($mode, $display = '-nullrhi') {
-	$net = if ($Online) { "-IVFreshDevice" } elseif ($BadKeys -and $mode -eq "Host") {
+	$net = if ($Online) { "" } elseif ($BadKeys -and $mode -eq "Host") {
 		(("ProductId", "SandboxId", "DeploymentId", "ClientId", "ClientSecret") | ForEach-Object { "-ini:Engine:[EOSSDK.Platform.IdentityVI]:$_=0123456789abcdef0123456789abcdef" }) -join " "
 	} else { "-IVOffline" }
 	# Separate settings file per process so the test never overwrites the player's saved name.

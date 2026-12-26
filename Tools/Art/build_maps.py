@@ -152,7 +152,7 @@ def make_blueprints(actions, context):
         "door": make_blueprint("BP_ExitDoor", cls("IVExitDoor"), prop_setup((0, 0, 150), (0.3, 3.0, 3.0), "SM_ExitDoor", "SM_ExitDoorOpen")),
         "chair": make_blueprint("BP_DetentionChair", cls("IVDetentionChair"), prop_setup((0, 0, 30), (0.7, 0.7, 0.6), "SM_DetentionChair")),
         "cart": make_blueprint("BP_BookCart", cls("IVBookCart"), prop_setup((0, 115, 90), (0.6, 0.6, 1.8), "SM_BookCart", "SM_BookCartDropped")),
-        "vault": make_blueprint("BP_VaultPoint", cls("IVVaultPoint"), prop_setup((0, 0, 45), (0.7, 2.4, 0.9), "SM_Counter")),
+        "vault": make_blueprint("BP_VaultPoint", cls("IVVaultPoint"), prop_setup((0, 0, 55), (0.7, 2.4, 1.1), "SM_Counter")),
         "vent": make_blueprint("BP_Vent", cls("IVVent"), prop_setup((0, 0, 25), (1.0, 1.0, 0.5), "SM_Vent", "SM_VentOpen")),
     }
     factory = unreal.DataAssetFactory()
@@ -203,14 +203,16 @@ class Level:
         actor.set_actor_scale3d(unreal.Vector(*scale))
         return actor
 
-    def blocker(self, x, y, z, sx, sy, sz, label):
-        """Invisible collision box."""
+    def blocker(self, x, y, z, sx, sy, sz, label, tag=None):
+        """Invisible collision box. Tagged ones are drawn on the players' map (IVMatchHUD)."""
         actor = self.spawn(unreal.StaticMeshActor, x, y, z, 0, label, "Collision")
         component = actor.static_mesh_component
         component.set_static_mesh(CUBE)
         component.set_editor_property("hidden_in_game", True)
         component.set_editor_property("cast_shadow", False)
         actor.set_actor_scale3d(unreal.Vector(sx / 100, sy / 100, sz / 100))
+        if tag:
+            actor.set_editor_property("tags", [tag])
 
     def light(self, x, y, z, candela, radius, color, shadow=False, fog=1.0, source=0.0):
         actor = self.spawn(unreal.PointLight, x, y, z, 0, None, "Lighting")
@@ -300,7 +302,7 @@ def library(bps):
     level.blocker(W / 2, D / 2, -10, W + 1200, D + 1200, 20, "Floor")
     for i, (x, y, sx, sy, lintel) in enumerate(L.wall_segments()):
         bottom = L.DOOR_HEIGHT if lintel else 0
-        level.blocker(x, y, (L.WALL_HEIGHT + bottom) / 2, sx, sy, L.WALL_HEIGHT - bottom, f"Wall_{i:02}")
+        level.blocker(x, y, (L.WALL_HEIGHT + bottom) / 2, sx, sy, L.WALL_HEIGHT - bottom, f"Wall_{i:02}", None if lintel else "MapWall")
     level.blocker(W / 2, D / 2, L.WALL_HEIGHT + 10, W + 20, D + 20, 20, "Ceiling")
 
     for path in sorted(EAL.list_assets(ART + "/Building")):
@@ -316,6 +318,7 @@ def library(bps):
     hung = glass = 0
     for run in L.wall_runs():
         fixed, start, end, gaps, vertical, side = run
+        gaps = gaps + L.vaults_on(run)
         windows = L.window_centres(run)
 
         def put(mesh, along, face, z, off=10):
@@ -344,7 +347,7 @@ def library(bps):
                     at += 25
     # furniture
     for i, (x, y, sx, sy, h) in enumerate(L.SHELVES):
-        level.blocker(x, y, h / 2, sx, sy, h, f"Shelf_{i:02}")
+        level.blocker(x, y, h / 2, sx, sy, h, f"Shelf_{i:02}", "MapShelf")
         level.model(sm(f"SM_Shelf_{max(sx, sy)}_{h}"), x, y, 0, 90 if sx > sy else 0, folder="Shelves")
         if h < 200:
             level.desk_lamp(x, y, h + 0.3, 0 if sx > sy else 90, 4.0)
@@ -387,7 +390,7 @@ def library(bps):
             level.blocker(x, y, height / 2, *size, height, f"Prop_{placed:02}")
         placed += 1
     level.model(sm("SM_Rug2"), 3000, 125, 0, 0, (0.34, 0.62, 1), shadow=False)       # welcome mat inside the main door
-    for x, y in ((2720, 1200), (3720, 3720)):     # the emblem in the central hall and the north hall
+    for x, y in ((2810, 1190), (3710, 3710)):     # the emblem in the central hall and the north hall
         if any(math.hypot(max(0, abs(x - dx) - 170), max(0, abs(y - dy) - 145)) < 235 for dx, dy in desks):
             raise RuntimeError(f"MAPS emblem rug at {x},{y} touches a desk rug")
         level.model(sm("SM_RugRound"), x, y, 0, 90, shadow=False)

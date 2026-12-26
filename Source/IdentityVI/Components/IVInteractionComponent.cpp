@@ -65,6 +65,17 @@ void UIVInteractionComponent::RequestStart()
 	}
 }
 
+bool UIVInteractionComponent::TryStartTap()
+{
+	UIVInteractableComponent* Target = FindBestTarget();
+	if (!Target || !Target->IsTap())
+	{
+		return false;
+	}
+	ServerStart(Target);
+	return true;
+}
+
 void UIVInteractionComponent::RequestStop()
 {
 	ServerStop();
@@ -86,7 +97,11 @@ void UIVInteractionComponent::ServerStart_Implementation(UIVInteractableComponen
 
 void UIVInteractionComponent::ServerStop_Implementation()
 {
-	StopInteraction();
+	// 在服务器判断：快速点一下时，客户端可能还不知道自己已经开始了
+	if (ActiveTarget && !ActiveTarget->IsTap())
+	{
+		StopInteraction();
+	}
 }
 
 void UIVInteractionComponent::ServerSubmitDigit_Implementation(uint8 Digit)

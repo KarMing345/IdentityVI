@@ -3,14 +3,16 @@
 #include "Core/IVTypes.h"
 #include "EOSShared.h"
 #include "IEOSSDKManager.h"
-#include "Misc/CommandLine.h"
-#include "Misc/Parse.h"
 #include "SocketSubsystemEOS.h"
 #include "SocketSubsystemEOSUtils.h"
 
 #include "eos_connect.h"
 #include "eos_lobby.h"
 #include "eos_sdk.h"
+
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"
+#endif
 
 namespace
 {
@@ -44,6 +46,25 @@ namespace
 	TOnce<InfoType>* Once(TFunction<void(const InfoType&)> Function)
 	{
 		return new TOnce<InfoType>{ MoveTemp(Function) };
+	}
+
+	/**
+	 * 这台电脑上是否已有另一个游戏窗口登录过。
+	 * Epic 按电脑认人，两个窗口会变成同一个玩家，也就连不上彼此。
+	 * 句柄故意不关：要留到游戏结束，后开的窗口才看得到。
+	 */
+	bool IsAnotherWindowSignedIn()
+	{
+#if PLATFORM_WINDOWS
+		static const bool bAnother = []
+		{
+			const HANDLE Handle = ::CreateMutexW(nullptr, 0, L"Local\\IdentityVI_OnlinePlayer");
+			return Handle && ::GetLastError() == ERROR_ALREADY_EXISTS;
+		}();
+		return bAnother;
+#else
+		return false;
+#endif
 	}
 
 	class FUtils : public ISocketSubsystemEOSUtils
@@ -97,9 +118,9 @@ public:
 			FinishSignIn(nullptr, TEXT("could not start the online service"));
 			return;
 		}
-		if (FParse::Param(FCommandLine::Get(), TEXT("IVFreshDevice")))
+		if (IsAnotherWindowSignedIn())
 		{
-			// 同一台电脑开两个窗口测试时，两边必须是不同的玩家
+			UE_LOG(LogIV, Display, TEXT("Online: another window is signed in on this PC, using a new player"));
 			EOS_Connect_DeleteDeviceIdOptions Options = {};
 			Options.ApiVersion = EOS_CONNECT_DELETEDEVICEID_API_LATEST;
 			EOS_Connect_DeleteDeviceId(Connect(), &Options, Once<EOS_Connect_DeleteDeviceIdCallbackInfo>([Weak = AsWeak()](const EOS_Connect_DeleteDeviceIdCallbackInfo&)
@@ -284,6 +305,12 @@ private:
 	void FinishSignIn(EOS_ProductUserId User, const FString& Result)
 	{
 		UE_LOG(LogIV, Display, TEXT("Online sign-in: %s"), *Result);
+		if (User && Utils->User && User != Utils->User)
+		{
+			// 续期时发现后开的窗口换掉了这台电脑的身份：房间是用旧身份开的，不能中途换人
+			UE_LOG(LogIV, Warning, TEXT("Online sign-in changed player, keeping the current one"));
+			return;
+		}
 		if (User)
 		{
 			Utils->User = User;

@@ -93,6 +93,9 @@ private:
 	void AttackPressed();
 	void AbilityPressed(uint8 Slot);
 
+	/** 按下 E 时旁边还没有目标：在这之前碰到柜台或书车仍然算数。 */
+	double EarlyPressUntil = 0.0;
+
 	UPROPERTY(ReplicatedUsing = OnRep_SpeedModifier) FIVSpeedModifier SpeedModifier;
 	FTimerHandle SpeedModifierTimer;
 

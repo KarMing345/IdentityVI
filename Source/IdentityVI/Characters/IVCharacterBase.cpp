@@ -59,6 +59,10 @@ void AIVCharacterBase::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	RecalculateSpeed();	// 只写两个数字；每帧算可以省去为每种状态改变单独通知
 	TickVaultVisual(DeltaSeconds);
+	if (GetWorld()->GetTimeSeconds() < EarlyPressUntil && Interaction->TryStartTap())
+	{
+		EarlyPressUntil = 0.0;
+	}
 }
 
 void AIVCharacterBase::VaultTo(const FVector& Destination)
@@ -182,7 +186,18 @@ void AIVCharacterBase::Look(const FInputActionValue& Value)
 
 void AIVCharacterBase::CrouchPressed() { Crouch(); }
 void AIVCharacterBase::CrouchReleased() { UnCrouch(); }
-void AIVCharacterBase::InteractPressed() { Interaction->RequestStart(); }
+void AIVCharacterBase::InteractPressed()
+{
+	constexpr double EarlySeconds = 0.35;
+	if (Interaction->FindBestTarget())
+	{
+		Interaction->RequestStart();
+	}
+	else
+	{
+		EarlyPressUntil = GetWorld()->GetTimeSeconds() + EarlySeconds;
+	}
+}
 void AIVCharacterBase::InteractReleased() { Interaction->RequestStop(); }
 void AIVCharacterBase::AttackPressed() { OnAttackPressed(); }
 void AIVCharacterBase::AbilityPressed(uint8 Slot) { Abilities->ServerActivate(Slot); }
