@@ -53,6 +53,9 @@ private:
 	bool TeacherSaw(EIVRevealReason Reason) const;
 	bool FindLane(const FVector& AwayFrom, FVector& OutMiddle) const;
 	void Shot(const FString& Name) const;
+	/** 每个进程都检查：看得到的学生救人或治疗时，是否面向对方。 */
+	void CheckFacing();
+	TMap<TWeakObjectPtr<AIVStudentCharacter>, double> HelpingSince;
 	/** -IVCloseUp：用侧前方的镜头连拍老师和第一个学生，检查动作。 */
 	void TickCloseUp();
 	double NextCloseUp = 0.0;

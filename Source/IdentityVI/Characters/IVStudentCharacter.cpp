@@ -74,6 +74,7 @@ void AIVStudentCharacter::PostInitializeComponents()
 void AIVStudentCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+
 	// 职业随 PlayerState 复制，到达时间不定，所以每帧比对一次
 	const UIVStudentRoleData& RoleData = GetRoleData();
 	if (RoleData.StudentRole != ShownRole)

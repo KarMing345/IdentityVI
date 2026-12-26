@@ -5,7 +5,7 @@ param([switch]$Packaged, [string[]]$Only)
 $scenarios = [ordered]@{
 	Mechanics       = '-Mechanics -Render -Port 7801'
 	MechanicsClient = '-Mechanics -ClientTeacher -Render -Port 7811'
-	Full4           = '-Players 4 -ClientTeacher -Port 7821'
+	Full4           = '-Players 4 -ClientTeacher -Render -Port 7821'
 	Full3           = '-Port 7831'
 	TeacherWins     = '-TeacherWins -ClientTeacher -Port 7841'
 }

@@ -30,7 +30,7 @@ class IDENTITYVI_API AIVCharacterBase : public ACharacter
 	GENERATED_BODY()
 
 public:
-	AIVCharacterBase();
+	AIVCharacterBase(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void BeginPlay() override;

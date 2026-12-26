@@ -1,6 +1,7 @@
 #include "Characters/IVCharacterBase.h"
 
 #include "Camera/CameraComponent.h"
+#include "Characters/IVMovementComponent.h"
 #include "Components/IVAbilityComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/IVInteractionComponent.h"
@@ -20,7 +21,8 @@
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
 
-AIVCharacterBase::AIVCharacterBase()
+AIVCharacterBase::AIVCharacterBase(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer.SetDefaultSubobjectClass<UIVMovementComponent>(ACharacter::CharacterMovementComponentName))
 {
 	bUseControllerRotationYaw = false;
 	UCharacterMovementComponent* Movement = GetCharacterMovement();

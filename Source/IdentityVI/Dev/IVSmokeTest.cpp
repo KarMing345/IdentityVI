@@ -74,6 +74,7 @@ void UIVSmokeTest::Tick(float DeltaTime)
 		return;
 	}
 	TickCloseUp();
+	CheckFacing();
 	bMechanics = FParse::Param(FCommandLine::Get(), TEXT("IVMechanics"));
 	if (!bConfigApplied)
 	{
@@ -339,10 +340,15 @@ void UIVSmokeTest::BuildSteps()
 		{
 			Teacher->TeleportTo(FVector::DistSquared(TeacherHome, Chair->GetActorLocation()) > 1.0e6 ? TeacherHome : FarFromChair, Teacher->GetActorRotation());
 			PlaceNear(B, Chair->GetActorLocation(), 130.0);
+			B->SetActorRotation(B->GetActorRotation() + FRotator(0.0, 180.0, 0.0));	// 故意背对着，应该自己转过来
 		},
 		[=, this] { return IV::IsActiveState(StateOf(A)) && !Chair->GetOccupant(); } });
 	Steps.Add({ TEXT("teammate heals"),
-		[=, this] { PlaceNear(B, A->GetActorLocation(), 110.0); },
+		[=, this]
+		{
+			PlaceNear(B, A->GetActorLocation(), 110.0);
+			B->SetActorRotation(B->GetActorRotation() + FRotator(0.0, 180.0, 0.0));
+		},
 		[=] { return StateOf(A) == EIVStudentState::Healthy; } });
 
 	for (int32 Index = 0; Index < Terminals.Num(); ++Index)
@@ -479,7 +485,7 @@ void UIVSmokeTest::BuildMechanicsSteps()
 		[=, this] { Track(); return LargestLoss > 0.01f && GetWorld()->GetTimeSeconds() - StepStartTime > 2.0; } });
 	Steps.Add({ TEXT("walking away during calibration counts as a miss"),
 		[=, this] { ResetTrack(); GiveOrders(TEXT("Scholar=Interact,CalibDodge")); },
-		[=, this] { Track(); return LargestLoss > 0.01f && !Scholar->GetInteraction()->GetActiveTarget(); } });
+		[=, this] { Track(); return LargestLoss > 0.01f && !Scholar->GetInteraction()->GetActiveTarget() && Scholar->GetVelocity().IsNearlyZero(); } });	// 停稳了才能放回去
 	Steps.Add({ TEXT("focus doubles the calibration zone"),
 		[=, this]
 		{
@@ -574,7 +580,12 @@ void UIVSmokeTest::BuildMechanicsSteps()
 				&& FMath::IsNearlyEqual(Progress, Config().SelfRecoverMax, 0.01f);
 		} });
 	Steps.Add({ TEXT("teammate helps the downed student up"),
-		[=, this] { PlaceNear(Monitor, Athlete->GetActorLocation(), 110.0); GiveOrders(TEXT("Monitor=Interact")); },
+		[=, this]
+		{
+			PlaceNear(Monitor, Athlete->GetActorLocation(), 110.0);
+			Monitor->SetActorRotation(Monitor->GetActorRotation() + FRotator(0.0, 180.0, 0.0));
+			GiveOrders(TEXT("Monitor=Interact"));
+		},
 		[=] { return IV::IsActiveState(Athlete->GetStatus()->GetState()); } });
 
 	Steps.Add({ TEXT("vent opens for the last student"),
@@ -801,6 +812,35 @@ void UIVSmokeTest::TickOrders(AIVPlayerController& Player)
 	else if (Interaction->GetActiveTarget())
 	{
 		Interaction->RequestStop();
+	}
+}
+
+void UIVSmokeTest::CheckFacing()
+{
+	constexpr double TurnSeconds = 0.6;
+	const double Now = GetWorld()->GetTimeSeconds();
+	for (AIVStudentCharacter* Student : TActorRange<AIVStudentCharacter>(GetWorld()))
+	{
+		const UIVInteractableComponent* Target = Student->GetInteraction()->GetActiveTarget();
+		const AActor* Object = Target ? Target->GetOwner() : nullptr;
+		if (!Object || !(Object->IsA<AIVStudentCharacter>() || Object->IsA<AIVDetentionChair>()) || Student->GetVelocity().Size2D() > 10.0)
+		{
+			HelpingSince.Remove(Student);
+			continue;
+		}
+		double& Since = HelpingSince.FindOrAdd(Student, Now);
+		if (Since > 0.0 && Now - Since > TurnSeconds)
+		{
+			Since = -1.0;	// 每次救人只检查一次
+			const double Wanted = (Object->GetActorLocation() - Student->GetActorLocation()).Rotation().Yaw;
+			const double Off = FMath::Abs(FRotator::NormalizeAxis(Wanted - Student->GetActorRotation().Yaw));
+			if (Off > 10.0)
+			{
+				UE_LOG(LogIV, Error, TEXT("SMOKE helper is turned %.0f degrees away from the student"), Off);
+			}
+			UE_LOG(LogIV, Display, TEXT("SMOKE facing: local=%d chair=%d off by %.0f degrees"), Student->IsLocallyControlled(), Object->IsA<AIVDetentionChair>(), Off);
+			Shot(FString::Printf(TEXT("facing_%s"), Object->IsA<AIVDetentionChair>() ? TEXT("rescue") : TEXT("heal")));
+		}
 	}
 }
 
