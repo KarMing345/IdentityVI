@@ -92,6 +92,9 @@ private:
 	float LargestGain = 0.f;
 	float LargestLoss = 0.f;
 	float PeakNoise = 0.f;
+	double OrdersTime = 0.0;
+	bool bCameBack = false;
+	bool bHitMidway = false;
 	FString OwnOrders;
 	TSet<uint8> LoggedReasons;
 

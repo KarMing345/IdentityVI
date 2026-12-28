@@ -2,6 +2,7 @@
 
 #include "Abilities/IVAbility.h"
 #include "CanvasItem.h"
+#include "Characters/IVFootprints.h"
 #include "Characters/IVStudentCharacter.h"
 #include "Characters/IVTeacherCharacter.h"
 #include "Components/IVAbilityComponent.h"
@@ -27,6 +28,7 @@
 #include "Interactables/IVDetentionChair.h"
 #include "Interactables/IVExitDoor.h"
 #include "Interactables/IVProps.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Rendering/SlateRenderer.h"
 #include "UI/IVUIKit.h"
 
@@ -65,19 +67,20 @@ namespace
 
 	const IVUI::FRoleLook& GetLook(const AIVPlayerState& State) { return IVUI::GetRole(State.GetTeam(), State.GetStudentRole()); }
 
-	/** 交互提示：图标 + 说明，bHold 决定按键旁边写"按住"还是"按下"。 */
+	/** 交互提示：图标 + 说明 + 按键，bHold 决定按键旁边写"按住"还是"按下"。 */
 	struct FPrompt
 	{
 		const TCHAR* Icon;
 		FString Text;
 		bool bHold = true;
+		const TCHAR* Key = TEXT("E");
 	};
 
 	FPrompt DescribeTarget(const AActor& Target, bool bTeacher)
 	{
 		if (Target.IsA<AIVComputerTerminal>())
 		{
-			return { TEXT("IconComputer"), TEXT("Hack the computer"), false };
+			return { TEXT("IconComputer"), TEXT("Hack the computer"), true, TEXT("Space") };
 		}
 		if (const AIVExitDoor* Door = Cast<AIVExitDoor>(&Target))
 		{
@@ -89,8 +92,8 @@ namespace
 		}
 		if (const AIVBookCart* Cart = Cast<AIVBookCart>(&Target))
 		{
-			return bTeacher ? FPrompt{ TEXT("IconCart"), TEXT("Kick the cart away"), false }
-				: Cart->GetCartState() == EIVCartState::Standing ? FPrompt{ TEXT("IconCart"), TEXT("Push the book cart over"), false } : FPrompt{ TEXT("IconJump"), TEXT("Climb over"), false };
+			return bTeacher ? FPrompt{ TEXT("IconCart"), TEXT("Kick the shelf away"), false }
+				: Cart->GetCartState() == EIVCartState::Standing ? FPrompt{ TEXT("IconCart"), TEXT("Push the shelf over"), false } : FPrompt{ TEXT("IconJump"), TEXT("Climb over"), false };
 		}
 		if (Target.IsA<AIVVaultPoint>())
 		{
@@ -139,6 +142,7 @@ void AIVMatchHUD::BeginPlay()
 void AIVMatchHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	HighlightTarget(nullptr);
+	UpdateChairs(nullptr);
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -165,6 +169,7 @@ void AIVMatchHUD::DrawHUD()
 	if (Match->GetPhase() == EIVMatchPhase::Finished)
 	{
 		HighlightTarget(nullptr);
+		UpdateChairs(nullptr);
 		DrawResult(*Match, *Own);
 		return;
 	}
@@ -177,6 +182,13 @@ void AIVMatchHUD::DrawHUD()
 	DrawScreenEffects(bSpectating ? nullptr : Student);
 	if (bTeacher)
 	{
+		if (!Footprints)
+		{
+			FActorSpawnParameters Params;
+			Params.ObjectFlags |= RF_Transient;
+			Footprints = GetWorld()->SpawnActor<AIVFootprints>(Params);
+		}
+		UpdateChairs(Cast<AIVTeacherCharacter>(Character));
 		DrawTeacherMarkers();
 		Disc(ViewWidth * 0.5f, 540.f, 5.f, Fade(IVUI::Night, 0.6f));
 		Disc(ViewWidth * 0.5f, 540.f, 3.f, Cream);
@@ -355,6 +367,61 @@ void AIVMatchHUD::HighlightTarget(const UIVInteractableComponent* Target)
 			Mesh->SetOverlayMaterial(HighlightMaterial);
 			HighlightedMeshes.Add(Mesh);
 		}
+	}
+}
+
+void AIVMatchHUD::UpdateChairs(const AIVTeacherCharacter* Teacher)
+{
+	const auto SetGlow = [](const AIVDetentionChair& Chair, UMaterialInterface* Material)
+	{
+		TInlineComponentArray<UMeshComponent*> Meshes(&Chair);
+		for (UMeshComponent* Mesh : Meshes)
+		{
+			if (Mesh->IsVisible() && !Mesh->bHiddenInGame)
+			{
+				Mesh->SetOverlayMaterial(Material);
+			}
+		}
+	};
+	TArray<TWeakObjectPtr<AIVDetentionChair>> Free;
+	if (Teacher && Teacher->GetCarriedStudent())
+	{
+		for (AIVDetentionChair* Chair : TActorRange<AIVDetentionChair>(GetWorld()))
+		{
+			if (!Chair->GetOccupant())
+			{
+				Free.Add(Chair);
+			}
+		}
+		Free.Sort([Teacher](const TWeakObjectPtr<AIVDetentionChair>& A, const TWeakObjectPtr<AIVDetentionChair>& B) { return Teacher->GetSquaredDistanceTo(A.Get()) < Teacher->GetSquaredDistanceTo(B.Get()); });
+	}
+	for (const TWeakObjectPtr<AIVDetentionChair>& Chair : GlowingChairs)
+	{
+		if (Chair.IsValid() && !Free.Contains(Chair))
+		{
+			SetGlow(*Chair, nullptr);
+		}
+	}
+	GlowingChairs = Free;
+	if (Free.IsEmpty())
+	{
+		return;
+	}
+	if (!NearChairGlow)
+	{
+		if (UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/IVI/UI/M_ChairGlow.M_ChairGlow")))
+		{
+			NearChairGlow = UMaterialInstanceDynamic::Create(Base, this);
+			NearChairGlow->SetVectorParameterValue(TEXT("Color"), Lamp);
+			FarChairGlow = UMaterialInstanceDynamic::Create(Base, this);
+			FarChairGlow->SetVectorParameterValue(TEXT("Color"), Coral);
+		}
+	}
+	for (int32 Index = 0; Index < Free.Num(); ++Index)
+	{
+		const bool bNearest = Index == 0;
+		SetGlow(*Free[Index], bNearest ? NearChairGlow : FarChairGlow);
+		Marker(Free[Index]->GetActorLocation() + FVector(0.0, 0.0, 165.0), TEXT("IconChair"), bNearest ? TEXT("Nearest chair") : TEXT(""), bNearest ? Lamp : Coral, bNearest, bNearest);
 	}
 }
 
@@ -734,7 +801,9 @@ void AIVMatchHUD::DrawInteraction(const AIVCharacterBase& Character, const AIVPl
 	const UIVInteractionComponent* Interaction = Character.GetInteraction();
 	const UIVInteractableComponent* Active = Interaction->GetActiveTarget();
 	const UIVInteractableComponent* Target = Active ? Active : Interaction->FindBestTarget();
-	HighlightTarget(Active ? nullptr : Target);	// 已经在做了就不用再提示
+	// 已经在做了就不用再提示；抱着学生时椅子本来就在发光
+	const bool bGlowing = Target && Target->GetOwner()->IsA<AIVDetentionChair>() && Character.IsA<AIVTeacherCharacter>();
+	HighlightTarget(Active || bGlowing ? nullptr : Target);
 	if (!Target)
 	{
 		return;
@@ -744,7 +813,7 @@ void AIVMatchHUD::DrawInteraction(const AIVCharacterBase& Character, const AIVPl
 	const bool bShowKey = Prompt.bHold || !Active;
 	if (Active && Target->GetOwner()->IsA<AIVComputerTerminal>())
 	{
-		Prompt.Text = TEXT("Hacking...  walk away to stop");
+		Prompt.Text = TEXT("Hacking...  let go or move to stop");
 	}
 	const float Center = ViewWidth * 0.5f;
 	constexpr float Y = 880.f;
@@ -753,7 +822,7 @@ void AIVMatchHUD::DrawInteraction(const AIVCharacterBase& Character, const AIVPl
 	const FString Percent = FString::Printf(TEXT("%d%%"), FMath::RoundToInt32(Progress * 100.f));
 	const float ActionWidth = TextWidth(Prompt.Text, 17.f);
 	const float HoldWidth = TextWidth(Prompt.bHold ? TEXT("HOLD") : TEXT("PRESS"), 10.f);
-	const float Width = FMath::Max(ActionWidth + (bShowKey ? HoldWidth + 152.f : 90.f), bBar ? 440.f : 0.f);
+	const float Width = FMath::Max(ActionWidth + (bShowKey ? HoldWidth + 152.f + TextWidth(Prompt.Key, 16.f) - TextWidth(TEXT("E"), 16.f) : 90.f), bBar ? 440.f : 0.f);
 	const float X = Center - Width * 0.5f;
 	const float Height = bBar ? 92.f : 60.f;
 	Panel(X, Y - 30.f, Width, Height, 26.f, Active ? Lamp : IVUI::LineColor);
@@ -761,7 +830,7 @@ void AIVMatchHUD::DrawInteraction(const AIVCharacterBase& Character, const AIVPl
 	if (bShowKey)
 	{
 		Label(Prompt.bHold ? TEXT("HOLD") : TEXT("PRESS"), X + 22.f, Y, 10.f, Muted);
-		TextLeft = X + HoldWidth + Key(TEXT("E"), X + 32.f + HoldWidth, Y, 16.f, Active != nullptr) + 82.f;
+		TextLeft = X + HoldWidth + Key(Prompt.Key, X + 32.f + HoldWidth, Y, 16.f, Active != nullptr) + 82.f;
 	}
 	Icon(Prompt.Icon, TextLeft - 24.f, Y, 24.f, Lamp);
 	Label(Prompt.Text, TextLeft, Y, 17.f, Cream);
@@ -811,10 +880,10 @@ void AIVMatchHUD::DrawCalibration(const AIVStudentCharacter& Student)
 		const float ZoneLeft = Left + Calibration->GetZoneStart() * Width;
 		const float PerfectWidth = ZoneWidth * UIVCalibrationComponent::PerfectRatio;
 		Panel(Left - 28.f, Y - 74.f, Width + 56.f, 124.f, 28.f, BrightSky);
-		const float KeyWidth = TextWidth(TEXT("Space"), 15.f) + 24.f;
-		const FString Hint = TEXT("Press in the coloured zone");
+		const float KeyWidth = TextWidth(TEXT("Left click"), 15.f) + 24.f;
+		const FString Hint = TEXT("in the coloured zone");
 		const float Row = KeyWidth + 12.f + TextWidth(Hint, 15.f);
-		Key(TEXT("Space"), Center - Row * 0.5f, Y - 44.f, 15.f);
+		Key(TEXT("Left click"), Center - Row * 0.5f, Y - 44.f, 15.f);
 		Label(Hint, Center - Row * 0.5f + KeyWidth + 12.f, Y - 44.f, 15.f, Cream);
 		Round(Left, Y - 6.f, Width, 32.f, 16.f, Track);
 		Round(ZoneLeft, Y - 6.f, ZoneWidth, 32.f, 10.f, IVUI::Sky);

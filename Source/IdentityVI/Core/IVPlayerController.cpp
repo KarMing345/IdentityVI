@@ -12,6 +12,8 @@
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Online/IVSessionSubsystem.h"
 #include "UI/IVHUDWidget.h"
 #include "UI/IVLeaveWidget.h"
@@ -48,9 +50,16 @@ void AIVPlayerController::SetupInputComponent()
 void AIVPlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
-	if (WasInputKeyJustPressed(EKeys::SpaceBar))
+	if (const AIVStudentCharacter* Student = GetPawn<AIVStudentCharacter>(); Student && IsLocalController())
 	{
-		if (const AIVStudentCharacter* Student = GetPawn<AIVStudentCharacter>())
+		// 自动测试没有真的键盘，由测试自己决定按不按
+		static const bool bTesting = FParse::Param(FCommandLine::Get(), TEXT("IVSmoke"));
+		if (!bTesting)
+		{
+			Student->GetInteraction()->UpdateHackKey(IsInputKeyDown(EKeys::SpaceBar));
+		}
+		// 空格要一直按着破解，所以校准用鼠标左键
+		if (WasInputKeyJustPressed(EKeys::LeftMouseButton))
 		{
 			Student->GetCalibration()->Submit();
 		}

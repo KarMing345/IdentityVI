@@ -60,55 +60,112 @@ void AIVCharacterBase::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	RecalculateSpeed();	// 只写两个数字；每帧算可以省去为每种状态改变单独通知
-	TickVaultVisual(DeltaSeconds);
+	TickManeuver(DeltaSeconds);
 	if (GetWorld()->GetTimeSeconds() < EarlyPressUntil && Interaction->TryStartTap())
 	{
 		EarlyPressUntil = 0.0;
 	}
 }
 
-void AIVCharacterBase::VaultTo(const FVector& Destination)
+// ---------------------------------------------------------------- 翻越和推架子
+
+FVector FIVManeuver::GetLocation(float Alpha) const
+{
+	if (!bClimb)
+	{
+		return FMath::Lerp(From, To, static_cast<double>(FMath::SmoothStep(0.f, 0.3f, Alpha)));
+	}
+	const FVector Near = FMath::Lerp(From, Edge, static_cast<double>(FMath::SmoothStep(0.f, 0.2f, Alpha)));
+	FVector Location = FMath::Lerp(Near, To, static_cast<double>(FMath::SmoothStep(0.2f, 0.85f, Alpha)));
+	Location.Z += Height * (FMath::SmoothStep(0.08f, 0.38f, Alpha) - FMath::SmoothStep(0.62f, 0.92f, Alpha));
+	return Location;
+}
+
+void AIVCharacterBase::ClimbOver(AActor& Obstacle, const FVector& Edge, const FVector& Far, float Height, float Seconds)
 {
 	check(HasAuthority());
-	const FVector From = GetActorLocation();
-	if (TeleportTo(Destination, GetActorRotation()))
-	{
-		MulticastVaulted(From, GetActorLocation());
-	}
+	FIVManeuver Route;
+	Route.Obstacle = &Obstacle;
+	Route.From = GetActorLocation();
+	// 两侧地面一样高
+	Route.Edge = FVector(Edge.X, Edge.Y, Route.From.Z);
+	Route.To = FVector(Far.X, Far.Y, Route.From.Z);
+	Route.Yaw = static_cast<float>((Route.To - Route.Edge).Rotation().Yaw);
+	Route.Height = Height;
+	Route.Seconds = Seconds;
+	Route.bClimb = true;
+	MulticastManeuver(Route);
 }
 
-void AIVCharacterBase::MulticastVaulted_Implementation(FVector From, FVector To)
+void AIVCharacterBase::PushOver(AActor& Obstacle, const FVector& Place, const FVector& Toward, float Seconds)
 {
-	IVFeedback::PlayAction(*this, TEXT("Vault"), true);
-	if (IsLocallyControlled() && !HasAuthority())
+	check(HasAuthority());
+	FIVManeuver Route;
+	Route.Obstacle = &Obstacle;
+	Route.From = GetActorLocation();
+	Route.To = FVector(Place.X, Place.Y, Route.From.Z);
+	Route.Yaw = static_cast<float>((Toward - Route.To).Rotation().Yaw);
+	Route.Seconds = Seconds;
+	MulticastManeuver(Route);
+}
+
+void AIVCharacterBase::MulticastManeuver_Implementation(const FIVManeuver& InManeuver)
+{
+	if (GetAttachParentActor())
 	{
-		SetActorLocation(To, false, nullptr, ETeleportType::TeleportPhysics);
+		return;	// 通知到达前已经被抱走了
 	}
-	// 其他玩家的角色由移动组件自己平滑，这里不能再改模型位置
+	Maneuver = InManeuver;
+	ManeuverTime = 0.f;
+	IVFeedback::PlayAction(*this, Maneuver.bClimb ? TEXT("ClimbOver") : TEXT("PushOver"), true, Maneuver.Seconds);
+	// 别人的角色跟着服务器复制来的位置走；这里只有服务器和本人需要自己移动
 	if (GetLocalRole() != ROLE_SimulatedProxy)
 	{
-		VaultOffset = From - To;
-		VaultTime = 0.f;
+		GetCharacterMovement()->StopMovementImmediately();
+		GetCharacterMovement()->DisableMovement();
+		if (HasAuthority())
+		{
+			GetCharacterMovement()->bIgnoreClientMovementErrorChecksAndCorrection = true;	// 客户端会慢半拍，不要一直拉回来
+		}
 	}
 }
 
-void AIVCharacterBase::TickVaultVisual(float DeltaSeconds)
+void AIVCharacterBase::TickManeuver(float DeltaSeconds)
 {
-	if (VaultTime < 0.f)
+	if (!IsManeuvering())
 	{
 		return;
 	}
-	constexpr float VaultVisualSeconds = 0.3f;
-	constexpr double JumpHeight = 50.0;
-	VaultTime += DeltaSeconds;
-	const float Alpha = FMath::Clamp(VaultTime / VaultVisualSeconds, 0.f, 1.f);
-	const FVector Offset = VaultOffset * (1.0 - Alpha) + FVector(0.0, 0.0, FMath::Sin(Alpha * UE_PI) * JumpHeight);
-	GetMesh()->SetRelativeLocation(GetBaseTranslationOffset() + GetActorTransform().InverseTransformVectorNoScale(Offset));
-	if (Alpha >= 1.f)
+	ManeuverTime += DeltaSeconds;
+	const float Alpha = FMath::Clamp(ManeuverTime / FMath::Max(Maneuver.Seconds, 0.05f), 0.f, 1.f);
+	if (GetLocalRole() != ROLE_SimulatedProxy)
 	{
-		GetMesh()->SetRelativeLocation(GetBaseTranslationOffset());
-		VaultTime = -1.f;
+		if (GetCharacterMovement()->MovementMode != MOVE_None)
+		{
+			GetCharacterMovement()->DisableMovement();	// 服务器先做完时，它的修正会让本地提早能走动
+		}
+		const FRotator Facing = FMath::RInterpConstantTo(GetActorRotation(), FRotator(0.0, Maneuver.Yaw, 0.0), DeltaSeconds, 900.f);
+		SetActorLocationAndRotation(Maneuver.GetLocation(Alpha), Facing, false, nullptr, ETeleportType::TeleportPhysics);
 	}
+	if (Alpha < 1.f)
+	{
+		return;
+	}
+	CancelManeuver();
+	if (GetLocalRole() != ROLE_SimulatedProxy)
+	{
+		if (HasAuthority())
+		{
+			TeleportTo(Maneuver.To, GetActorRotation());	// 落点刚好有人时，会让到旁边
+		}
+		GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	}
+}
+
+void AIVCharacterBase::CancelManeuver()
+{
+	ManeuverTime = -1.f;
+	GetCharacterMovement()->bIgnoreClientMovementErrorChecksAndCorrection = false;
 }
 
 void AIVCharacterBase::PawnClientRestart()
@@ -191,22 +248,22 @@ void AIVCharacterBase::CrouchReleased() { UnCrouch(); }
 void AIVCharacterBase::InteractPressed()
 {
 	constexpr double EarlySeconds = 0.35;
-	if (Interaction->FindBestTarget())
+	if (Interaction->FindBestTarget(EIVInteractKey::Use))
 	{
-		Interaction->RequestStart();
+		Interaction->RequestStart(EIVInteractKey::Use);
 	}
 	else
 	{
 		EarlyPressUntil = GetWorld()->GetTimeSeconds() + EarlySeconds;
 	}
 }
-void AIVCharacterBase::InteractReleased() { Interaction->RequestStop(); }
+void AIVCharacterBase::InteractReleased() { Interaction->RequestStop(EIVInteractKey::Use); }
 void AIVCharacterBase::AttackPressed() { OnAttackPressed(); }
 void AIVCharacterBase::AbilityPressed(uint8 Slot) { Abilities->ServerActivate(Slot); }
 
 bool AIVCharacterBase::CanAct() const
 {
-	return !(IsSpeedModifierActive() && SpeedModifier.Multiplier <= 0.f);
+	return !IsManeuvering() && !(IsSpeedModifierActive() && SpeedModifier.Multiplier <= 0.f);
 }
 
 void AIVCharacterBase::ApplySpeedModifier(float Multiplier, float Seconds, bool bDizzy)

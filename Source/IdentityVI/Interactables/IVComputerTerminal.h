@@ -26,7 +26,7 @@ public:
 
 	virtual bool CanInteract(const AIVCharacterBase& Character) const override;
 	virtual float GetInteractSeconds(const AIVCharacterBase& Character) const override;
-	virtual bool IsTapInteraction() const override { return true; }
+	virtual bool UsesHackKey() const override { return true; }
 	virtual float GetWorkRate(const AIVCharacterBase& Character, int32 NumParticipants) const override;
 	virtual void OnInteractCompleted(const TArray<AIVCharacterBase*>& Participants) override;
 

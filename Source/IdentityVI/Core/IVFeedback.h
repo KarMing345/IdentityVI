@@ -4,6 +4,7 @@
 
 class ACharacter;
 class UMaterialInterface;
+class UStaticMesh;
 class USoundBase;
 
 /**
@@ -19,10 +20,12 @@ namespace IVFeedback
 
 	/** 打中的一瞬间，动作停顿一下。 */
 	void FreezeAction(const ACharacter& Character, float Seconds);
-	/** 播放一次 /Game/IVI/Anims/A_<Name>；基础动作由 UIVAnimInstance 自己选。 */
-	void PlayAction(const ACharacter& Character, FName Name, bool bFullBody = false);
+	/** 播放一次 /Game/IVI/Anims/A_<Name>；基础动作由 UIVAnimInstance 自己选。Seconds > 0 时把动作调整到刚好这么长。 */
+	void PlayAction(const ACharacter& Character, FName Name, bool bFullBody = false, float Seconds = 0.f);
 	void StopAction(const ACharacter& Character);
 
 	/** Name 对应 /Game/IVI/Art/MI_<Name>。 */
 	UMaterialInterface* LoadMaterial(FName Name);
+	/** Name 对应 /Game/IVI/Art/Meshes/SM_<Name>。 */
+	UStaticMesh* LoadMesh(const TCHAR* Name);
 }

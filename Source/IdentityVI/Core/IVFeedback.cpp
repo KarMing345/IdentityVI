@@ -2,6 +2,7 @@
 
 #include "Animation/IVAnimInstance.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "GameFramework/Character.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
@@ -47,11 +48,11 @@ namespace IVFeedback
 		UGameplayStatics::PlaySoundAtLocation(&Source, Sound, Source.GetActorLocation(), FRotator::ZeroRotator, Volume, 1.f, 0.f, Attenuation);
 	}
 
-	void PlayAction(const ACharacter& Character, FName Name, bool bFullBody)
+	void PlayAction(const ACharacter& Character, FName Name, bool bFullBody, float Seconds)
 	{
 		if (UIVAnimInstance* Anim = Cast<UIVAnimInstance>(Character.GetMesh()->GetAnimInstance()))
 		{
-			Anim->PlayAction(Name, bFullBody);
+			Anim->PlayAction(Name, bFullBody, Seconds);
 		}
 	}
 
@@ -74,5 +75,10 @@ namespace IVFeedback
 	UMaterialInterface* LoadMaterial(FName Name)
 	{
 		return LoadAsset<UMaterialInterface>(TEXT("/Game/IVI/Art/MI_") + Name.ToString());
+	}
+
+	UStaticMesh* LoadMesh(const TCHAR* Name)
+	{
+		return LoadAsset<UStaticMesh>(FString(TEXT("/Game/IVI/Art/Meshes/SM_")) + Name);
 	}
 }

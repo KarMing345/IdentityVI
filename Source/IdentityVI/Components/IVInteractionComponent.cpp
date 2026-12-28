@@ -3,8 +3,17 @@
 #include "Characters/IVCharacterBase.h"
 #include "Components/IVInteractableComponent.h"
 #include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Interactables/IVExitDoor.h"
 #include "Net/UnrealNetwork.h"
+
+namespace
+{
+	bool Matches(const UIVInteractableComponent& Target, EIVInteractKey Key)
+	{
+		return Key == EIVInteractKey::Any || Target.UsesHackKey() == (Key == EIVInteractKey::Hack);
+	}
+}
 
 UIVInteractionComponent::UIVInteractionComponent()
 {
@@ -31,7 +40,7 @@ AIVCharacterBase& UIVInteractionComponent::GetCharacter() const
 	return *CastChecked<AIVCharacterBase>(GetOwner());
 }
 
-UIVInteractableComponent* UIVInteractionComponent::FindBestTarget() const
+UIVInteractableComponent* UIVInteractionComponent::FindBestTarget(EIVInteractKey Key) const
 {
 	const UIVInteractionRegistry* Registry = GetWorld()->GetSubsystem<UIVInteractionRegistry>();
 	if (!Registry)
@@ -43,7 +52,7 @@ UIVInteractableComponent* UIVInteractionComponent::FindBestTarget() const
 	double BestDistance = TNumericLimits<double>::Max();
 	for (UIVInteractableComponent* Item : Registry->Items)
 	{
-		if (!IsValid(Item) || !Item->CanInteract(Character))
+		if (!IsValid(Item) || !Matches(*Item, Key) || !Item->CanInteract(Character))
 		{
 			continue;
 		}
@@ -57,9 +66,9 @@ UIVInteractableComponent* UIVInteractionComponent::FindBestTarget() const
 	return Best;
 }
 
-void UIVInteractionComponent::RequestStart()
+void UIVInteractionComponent::RequestStart(EIVInteractKey Key)
 {
-	if (UIVInteractableComponent* Target = FindBestTarget())
+	if (UIVInteractableComponent* Target = FindBestTarget(Key))
 	{
 		ServerStart(Target);
 	}
@@ -67,7 +76,7 @@ void UIVInteractionComponent::RequestStart()
 
 bool UIVInteractionComponent::TryStartTap()
 {
-	UIVInteractableComponent* Target = FindBestTarget();
+	UIVInteractableComponent* Target = FindBestTarget(EIVInteractKey::Use);
 	if (!Target || !Target->IsOnePress(GetCharacter()))
 	{
 		return false;
@@ -76,9 +85,59 @@ bool UIVInteractionComponent::TryStartTap()
 	return true;
 }
 
-void UIVInteractionComponent::RequestStop()
+void UIVInteractionComponent::RequestStop(EIVInteractKey Key)
 {
-	ServerStop();
+	ServerStop(Key);
+}
+
+void UIVInteractionComponent::UpdateHackKey(bool bDown)
+{
+	if (!bDown)
+	{
+		if (HackHold == EHackHold::Working)
+		{
+			RequestStop(EIVInteractKey::Hack);
+		}
+		HackHold = EHackHold::Released;
+		return;
+	}
+	constexpr double AnswerSeconds = 0.6;	// 超过这个时间服务器还没答应，就当作没开始
+	const double Now = GetWorld()->GetTimeSeconds();
+	const bool bMoving = !GetCharacter().GetCharacterMovement()->GetCurrentAcceleration().IsNearlyZero();
+	switch (HackHold)
+	{
+	case EHackHold::Released:
+		HackHold = EHackHold::Waiting;
+		break;
+	case EHackHold::Waiting:
+		// 跑到电脑前就先按住也可以，停下来才开始
+		if (!bMoving && GetCharacter().GetVelocity().SizeSquared2D() < FMath::Square(10.0) && FindBestTarget(EIVInteractKey::Hack))
+		{
+			RequestStart(EIVInteractKey::Hack);
+			HackHold = EHackHold::Working;
+			HackRequestTime = Now;
+		}
+		break;
+	case EHackHold::Working:
+		if (bMoving)
+		{
+			RequestStop(EIVInteractKey::Hack);
+			HackHold = EHackHold::Broken;
+		}
+		else if (!ActiveTarget && Now - HackRequestTime > AnswerSeconds)
+		{
+			HackHold = EHackHold::Broken;
+		}
+		break;
+	default:
+		break;
+	}
+}
+
+bool UIVInteractionComponent::HasMovedSinceStart() const
+{
+	constexpr double Tolerance = 20.0;	// 停下来的最后一点滑行不算
+	return FVector::DistSquared2D(GetCharacter().GetActorLocation(), StartLocation) > FMath::Square(Tolerance);
 }
 
 void UIVInteractionComponent::ServerStart_Implementation(UIVInteractableComponent* Target)
@@ -89,16 +148,17 @@ void UIVInteractionComponent::ServerStart_Implementation(UIVInteractableComponen
 		return;
 	}
 	StopInteraction();
+	StartLocation = GetCharacter().GetActorLocation();
 	if (Target->TryBegin(GetCharacter()))
 	{
 		ActiveTarget = Target;
 	}
 }
 
-void UIVInteractionComponent::ServerStop_Implementation()
+void UIVInteractionComponent::ServerStop_Implementation(EIVInteractKey Key)
 {
 	// 在服务器判断：快速点一下时，客户端可能还不知道自己已经开始了
-	if (ActiveTarget && !ActiveTarget->IsTap())
+	if (ActiveTarget && !ActiveTarget->IsTap() && Matches(*ActiveTarget, Key))
 	{
 		StopInteraction();
 	}

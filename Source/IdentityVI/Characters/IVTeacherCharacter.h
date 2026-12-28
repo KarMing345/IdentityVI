@@ -19,6 +19,8 @@ public:
 
 	AIVTeacherCharacter();
 
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
 	virtual void PossessedBy(AController* NewController) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -54,6 +56,8 @@ private:
 	UFUNCTION(NetMulticast, Unreliable) void MulticastAttackLanded(AIVStudentCharacter* Victim);
 	UFUNCTION() void OnRep_CarriedStudent();
 	UFUNCTION() void HandleCarriedStateChanged(EIVStudentState OldState, EIVStudentState NewState);
+	/** 被架子砸晕：三颗星星绕着头顶转，所有人都看得到。 */
+	void TickStunStars(float DeltaSeconds);
 	bool CanAttack() const;
 	void PlayAttackVisuals();
 	void ResolveAttack();
@@ -64,6 +68,10 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "IV") TObjectPtr<UStaticMeshComponent> RecordBook;
 	/** 攻击用的长木尺。 */
 	UPROPERTY(VisibleAnywhere, Category = "IV") TObjectPtr<UStaticMeshComponent> Ruler;
+	UPROPERTY(VisibleAnywhere, Category = "IV") TObjectPtr<UStaticMeshComponent> StunRing;
+	UPROPERTY(VisibleAnywhere, Category = "IV") TArray<TObjectPtr<UStaticMeshComponent>> StunStars;
+	/** 0 = 看不见，1 = 完全出现。 */
+	float StunShown = 0.f;
 	bool bAttacking = false;
 	FTimerHandle AttackTimer;
 

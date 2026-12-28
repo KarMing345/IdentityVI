@@ -11,11 +11,13 @@ enum class EIVCartState : uint8
 {
 	Standing,
 	Dropped,
-	Broken
+	Broken,
+	/** 正在倒下，还没有挡路。 */
+	Falling
 };
 
 /**
- * 书车（板子）：学生推倒，老师踢坏；倒下后学生仍可翻过去，否则会把自己困住。
+ * 书架车（板子）：学生推倒，老师踢坏；倒下后学生仍可翻过去，否则会把自己困住。
  * 本地 X 轴 = 通道方向。
  */
 UCLASS()
@@ -33,11 +35,13 @@ public:
 	virtual bool CanInteract(const AIVCharacterBase& Character) const override;
 	virtual float GetInteractSeconds(const AIVCharacterBase& Character) const override;
 	virtual bool IsTapInteraction() const override { return true; }
-	virtual float GetWorkRate(const AIVCharacterBase& Character, int32 NumParticipants) const override;
 	virtual void OnInteractCompleted(const TArray<AIVCharacterBase*>& Participants) override;
+	virtual void Tick(float DeltaSeconds) override;
 
 private:
 	UFUNCTION() void OnRep_CartState();
+	/** 仅服务器：倒到地上的一刻，砸晕范围内的老师。 */
+	void Land();
 
 	/** 倒下后模型的位置（横挡通道）；站立位置就是模型的初始位置。 */
 	UPROPERTY(EditAnywhere, Category = "IV") FTransform DroppedMeshTransform = FTransform(FRotator::ZeroRotator, FVector(0.0, 0.0, 50.0), FVector(0.6, 3.0, 1.0));
@@ -45,6 +49,9 @@ private:
 	/** 倒下时，在这个范围内的老师会被眩晕。 */
 	UPROPERTY(VisibleAnywhere, Category = "IV") TObjectPtr<UBoxComponent> StunZone;
 	UPROPERTY(ReplicatedUsing = OnRep_CartState) EIVCartState CartState = EIVCartState::Standing;
+	/** 倒下的动画进行了几秒；落地后还会晃一下。 */
+	float FallTime = 0.f;
+	FTimerHandle LandTimer;
 };
 
 /** 翻越点：开在墙上或书架之间的柜台。学生翻过去，老师要绕路或慢慢翻。同一学生连翻同一处太多次会暂时封闭。 */
@@ -58,8 +65,6 @@ public:
 
 	virtual bool CanInteract(const AIVCharacterBase& Character) const override;
 	virtual float GetInteractSeconds(const AIVCharacterBase& Character) const override;
-	virtual bool IsTapInteraction() const override { return true; }
-	virtual float GetWorkRate(const AIVCharacterBase& Character, int32 NumParticipants) const override;
 	virtual void OnInteractCompleted(const TArray<AIVCharacterBase*>& Participants) override;
 
 private:

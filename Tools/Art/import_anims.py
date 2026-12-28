@@ -6,7 +6,7 @@ import unreal
 
 mesh = unreal.load_asset("/Game/IVI/Art/Characters/SKM_Scholar")   # the four characters have the same bones
 count = 0
-for path in sorted(glob.glob("D:/UE/IdentityVI/Saved/ArtSource/Anims/*.json")):
+for path in sorted(glob.glob(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir()) + "ArtSource/Anims/*.json")):
     d = json.load(open(path))
     asset = unreal.IVArtTools.make_anim(f"/Game/IVI/Anims/A_{d['name']}", mesh, d["bones"], d["rotations"], d["pelvis"], d["frames"], d["fps"])
     if not asset or not unreal.EditorAssetLibrary.save_loaded_asset(asset, False):

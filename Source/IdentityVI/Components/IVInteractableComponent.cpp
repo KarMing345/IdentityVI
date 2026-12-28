@@ -161,7 +161,7 @@ void UIVInteractableComponent::TickInteraction()
 			Participants.Remove(Character);
 			HandleParticipantsChanged();
 		}
-		else if (!CanInteract(*Character))
+		else if (!CanInteract(*Character) || (UsesHackKey() && Character->GetInteraction()->HasMovedSinceStart()))
 		{
 			RemoveParticipant(*Character);
 		}

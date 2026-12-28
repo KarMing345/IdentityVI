@@ -2,6 +2,7 @@
 
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
+#include "Characters/IVFootprints.h"
 #include "Characters/IVStudentCharacter.h"
 #include "Characters/IVTeacherCharacter.h"
 #include "Components/BoxComponent.h"
@@ -459,17 +460,28 @@ void UIVSmokeTest::BuildMechanicsSteps()
 		LargestGain = LargestLoss = 0.f;
 	};
 
-	Steps.Add({ TEXT("one tap keeps hacking"),
+	const auto IsHacking = [=] { return Scholar->GetInteraction()->GetActiveTarget() == Terminal->GetInteractable(); };
+	const auto StepSeconds = [this] { return GetWorld()->GetTimeSeconds() - StepStartTime; };
+	Steps.Add({ TEXT("holding Space hacks"),
 		[=, this]
 		{
 			PlaceNear(Scholar, Terminal->GetActorLocation(), 130.0);
-			GiveOrders(TEXT("Scholar=Tap"));
+			GiveOrders(TEXT("Scholar=Space,CalibPerfect"));
 		},
+		[=] { return StepSeconds() > 2.0 && Terminal->GetInteractable()->GetProgress() > 0.f && IsHacking(); } });
+	Steps.Add({ TEXT("letting go of Space stops at once"), [this] { GiveOrders(TEXT("Scholar=")); },
+		[=] { return !IsHacking() && StepSeconds() > 0.5; } });
+	Steps.Add({ TEXT("hacking again"), [this] { GiveOrders(TEXT("Scholar=Space,CalibPerfect")); }, [=] { return IsHacking() && StepSeconds() > 0.5; } });
+	Steps.Add({ TEXT("moving stops the hack with Space still down"), [this] { GiveOrders(TEXT("Scholar=Space,Run")); },
+		[=] { return !IsHacking() && Scholar->GetVelocity().Size2D() > 50.0; } });
+	Steps.Add({ TEXT("the hack does not come back by itself"),
 		[=, this]
 		{
-			return GetWorld()->GetTimeSeconds() - StepStartTime > 2.0 && Terminal->GetInteractable()->GetProgress() > 0.f
-				&& Scholar->GetInteraction()->GetActiveTarget() == Terminal->GetInteractable();
-		} });
+			GiveOrders(TEXT("Scholar=Space"));
+			PlaceNear(Scholar, Terminal->GetActorLocation(), 130.0);
+			bCameBack = false;
+		},
+		[=, this] { bCameBack |= StepSeconds() > 0.5 && IsHacking(); return StepSeconds() > 1.5 && !bCameBack; } });
 	Steps.Add({ TEXT("perfect calibration gives bonus progress"),
 		[=, this]
 		{
@@ -539,6 +551,31 @@ void UIVSmokeTest::BuildMechanicsSteps()
 			GiveOrders(TEXT("Athlete=Run"));
 		},
 		[=, this] { return Athlete->GetVelocity().Size2D() > Config().StudentRunSpeed * 0.5f; } });
+	Steps.Add({ TEXT("teacher sees fresh footprints"),
+		[=, this]
+		{
+			GiveOrders(TEXT("Athlete=Run;Teacher=Aim"));
+			// 老师会挡住身后的脚印，截图用一个俯视的镜头
+			ACameraActor* Camera = GetWorld()->SpawnActor<ACameraActor>(Lane + FVector(420.0, 0.0, 160.0), FRotator(-38.0, 180.0, 0.0));
+			Camera->GetCameraComponent()->bConstrainAspectRatio = false;
+			GetWorld()->GetFirstPlayerController()->SetViewTarget(Camera);
+			bHitMidway = false;
+		},
+		[=, this]
+		{
+			if (!bHitMidway && StepSeconds() > 1.8)
+			{
+				bHitMidway = true;
+				Shot(TEXT("footprints"));
+			}
+			const TActorIterator<AIVFootprints> Prints(GetWorld());
+			const bool bDone = StepSeconds() > 2.2 && Prints && Prints->GetNumVisible() >= 5;
+			if (bDone)
+			{
+				GetWorld()->GetFirstPlayerController()->SetViewTarget(Teacher);
+			}
+			return bDone;
+		} });
 	Steps.Add({ TEXT("teacher uses both abilities"),
 		[this] { GiveOrders(TEXT("Athlete=Run;Teacher=Aim,Ability0,Ability1")); },
 		[=, this]
@@ -556,7 +593,7 @@ void UIVSmokeTest::BuildMechanicsSteps()
 			PlaceNear(Athlete, Vault->GetActorLocation() + Vault->GetActorForwardVector() * 100.0, 0.0);
 			GiveOrders(TEXT("Athlete=Tap"));
 		},
-		[=] { return FVector::DotProduct(Athlete->GetActorLocation() - Vault->GetActorLocation(), Vault->GetActorForwardVector()) < -50.0; } });
+		[=] { return FVector::DotProduct(Athlete->GetActorLocation() - Vault->GetActorLocation(), Vault->GetActorForwardVector()) < -50.0 && !Athlete->IsManeuvering() && Athlete->GetCharacterMovement()->IsMovingOnGround(); } });
 	Steps.Add({ TEXT("three vaults block the vault point"),
 		[=, this]
 		{
@@ -564,7 +601,67 @@ void UIVSmokeTest::BuildMechanicsSteps()
 			PlaceNear(Athlete, Vault->GetActorLocation() - Vault->GetActorForwardVector() * 100.0, 0.0);
 			GiveOrders(TEXT("Athlete=Interact"));
 		},
-		[=] { return Athlete->IsVaultBlocked(Vault) && FVector::DotProduct(Athlete->GetActorLocation() - Vault->GetActorLocation(), Vault->GetActorForwardVector()) < -50.0; } });
+		[=] { return Athlete->IsVaultBlocked(Vault) && !Athlete->IsManeuvering() && FVector::DotProduct(Athlete->GetActorLocation() - Vault->GetActorLocation(), Vault->GetActorForwardVector()) < -50.0; } });
+	// 受击判定：翻到一半、架子还没倒下时都打得到
+	const auto WatchHit = [this](const AIVStudentCharacter* Student)
+	{
+		if (!bHitMidway && Student->IsManeuvering() && Student->GetStatus()->GetState() == EIVStudentState::Warned)
+		{
+			bHitMidway = true;
+			Shot(TEXT("midway_") + FString::FromInt(StepIndex));
+		}
+		return bHitMidway && !Student->IsManeuvering() && Student->GetCharacterMovement()->IsMovingOnGround();
+	};
+	Steps.Add({ TEXT("teacher hits a student halfway over the counter"),
+		[=, this]
+		{
+			bHitMidway = false;
+			PlaceNear(Athlete, Lane, 0.0);
+			PlaceNear(Monitor, Vault->GetActorLocation() + Vault->GetActorForwardVector() * 100.0, 0.0);
+			PlaceNear(Teacher, Vault->GetActorLocation() - Vault->GetActorForwardVector() * 175.0, 0.0);
+			Teacher->SetActorRotation(FRotator(0.0, (Vault->GetActorLocation() - Teacher->GetActorLocation()).Rotation().Yaw, 0.0));
+			GiveOrders(TEXT("Athlete=;Monitor=TapLater;Teacher=Aim,HitClimber"));
+		},
+		[=] { return WatchHit(Monitor); } });
+	// 找一个旁边站得下学生和老师的架子
+	AIVBookCart* Shelf = nullptr;
+	FVector ShelfSide = FVector::ZeroVector;
+	for (AIVBookCart* Cart : TActorRange<AIVBookCart>(GetWorld()))
+	{
+		for (const double Side : { 1.0, -1.0 })
+		{
+			const FVector Out = Cart->GetActorForwardVector() * Side;
+			const FVector Base(Cart->GetActorLocation().X, Cart->GetActorLocation().Y, 100.0);
+			if (!Shelf && !GetWorld()->SweepTestByChannel(Base + Out * 100.0, Base + Out * 280.0, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(45.f, 88.f)))
+			{
+				Shelf = Cart;
+				ShelfSide = Out;
+			}
+		}
+	}
+	Expect(Shelf != nullptr, TEXT("map has a shelf with room beside it"));
+	Steps.Add({ TEXT("teacher hits a student pushing the shelf"),
+		[=, this]
+		{
+			bHitMidway = false;
+			PlaceNear(Monitor, Second->GetActorLocation(), 130.0);
+			PlaceNear(Scholar, Shelf->GetActorLocation() + ShelfSide * 105.0, 0.0);
+			PlaceNear(Teacher, Shelf->GetActorLocation() + ShelfSide * 265.0, 0.0);
+			Teacher->SetActorRotation(FRotator(0.0, (Shelf->GetActorLocation() - Teacher->GetActorLocation()).Rotation().Yaw, 0.0));
+			GiveOrders(TEXT("Monitor=;Scholar=TapLater;Teacher=Aim,HitClimber"));
+		},
+		[=] { return WatchHit(Scholar) && Shelf->GetCartState() == EIVCartState::Dropped; } });
+	Steps.Add({ TEXT("student climbs over the fallen shelf"),
+		[=, this]
+		{
+			PlaceNear(Teacher, TeacherHome, 0.0);
+			GiveOrders(TEXT("Teacher=;Scholar=Tap"));
+		},
+		[=]
+		{
+			return FVector::DotProduct(Scholar->GetActorLocation() - Shelf->GetActorLocation(), ShelfSide) < -50.0
+				&& !Scholar->IsManeuvering() && Scholar->GetCharacterMovement()->IsMovingOnGround();
+		} });
 	Steps.Add({ TEXT("downed student recovers to the limit only"),
 		[=, this]
 		{
@@ -613,7 +710,7 @@ void UIVSmokeTest::BuildMechanicsSteps()
 		[=, this] { GiveOrders(TEXT("Teacher=")); PlaceNear(Teacher, TeacherHome, 0.0); },
 		[=] { return OpenVent() && OpenVent() != First->Get(); } });
 	Steps.Add({ TEXT("last student escapes through the vent with one press"),
-		[=, this] { PlaceNear(Scholar, OpenVent()->GetActorLocation(), 120.0); GiveOrders(TEXT("Scholar=Tap")); },
+		[=, this] { PlaceNear(Scholar, OpenVent()->GetActorLocation(), 120.0); GiveOrders(TEXT("Scholar=TapLater")); },
 		[=]
 		{
 			return Scholar->GetStatus()->GetState() == EIVStudentState::Escaped && Match->GetPhase() == EIVMatchPhase::Finished
@@ -722,6 +819,7 @@ void UIVSmokeTest::TickOrders(AIVPlayerController& Player)
 			if (NewOrders != OwnOrders)
 			{
 				OwnOrders = NewOrders;
+				OrdersTime = Now;
 				bDodged = false;
 				bTapped = false;
 			}
@@ -775,11 +873,13 @@ void UIVSmokeTest::TickOrders(AIVPlayerController& Player)
 			UE_LOG(LogIV, Display, TEXT("SMOKE LOCAL dodge at pointer %.2f"), Calibration->GetPointer());
 		}
 	}
-	// 按一次的目标松手不会停，要真的走开
+	// 走开会立刻中断
 	if (const UIVInteractableComponent* Active = Character->GetInteraction()->GetActiveTarget(); bDodged && Active)
 	{
 		Character->AddMovementInput((Character->GetActorLocation() - Active->GetOwner()->GetActorLocation()).GetSafeNormal2D());
 	}
+	UIVInteractionComponent* Interaction = Character->GetInteraction();
+	Interaction->UpdateHackKey(Has(TEXT("Space")));	// 和真的按住空格走同一条路
 	if (!bSlowTick)
 	{
 		return;
@@ -792,10 +892,25 @@ void UIVSmokeTest::TickOrders(AIVPlayerController& Player)
 	{
 		Character->GetAbilities()->ServerActivate(1);
 	}
-	UIVInteractionComponent* Interaction = Character->GetInteraction();
+	if (AIVTeacherCharacter* OwnTeacher = Cast<AIVTeacherCharacter>(Character); OwnTeacher && Has(TEXT("HitClimber")))
+	{
+		for (const AIVStudentCharacter* Student : TActorRange<AIVStudentCharacter>(GetWorld()))
+		{
+			if (Student->IsManeuvering())
+			{
+				OwnTeacher->RequestAttack();
+				break;
+			}
+		}
+	}
+	if (Has(TEXT("Space")))
+	{
+		return;
+	}
 	if (Has(TEXT("Tap")))
 	{
-		if (!bTapped && Interaction->FindBestTarget())
+		// TapLater：等老师的客户端也读到命令、转好身
+		if (!bTapped && (!Has(TEXT("TapLater")) || Now - OrdersTime > 0.8) && Interaction->FindBestTarget())
 		{
 			bTapped = true;
 			Interaction->RequestStart();
@@ -998,6 +1113,14 @@ void UIVSmokeTest::Finish(const FString& Reason)
 	else
 	{
 		UE_LOG(LogIV, Error, TEXT("SMOKE RESULT: FAIL (%s)"), *Reason);
+		if (Teacher)
+		{
+			UE_LOG(LogIV, Error, TEXT("SMOKE teacher at %s facing %.0f, can act %d"), *Teacher->GetActorLocation().ToString(), Teacher->GetActorRotation().Yaw, Teacher->CanAct());
+		}
+		for (const AIVBookCart* Cart : TActorRange<AIVBookCart>(GetWorld()))
+		{
+			UE_LOG(LogIV, Error, TEXT("SMOKE shelf at %s: %s"), *Cart->GetActorLocation().ToString(), *UEnum::GetValueAsString(Cart->GetCartState()));
+		}
 		for (const AIVStudentCharacter* Student : Students)
 		{
 			UE_LOG(LogIV, Error, TEXT("SMOKE student %s at %s: %s"), *Student->GetName(), *Student->GetActorLocation().ToString(),

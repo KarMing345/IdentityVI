@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import chibi  # noqa: E402
 
 FPS = 60
-OUT = "D:/UE/IdentityVI/Saved/ArtSource/Anims"
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../Saved/ArtSource/Anims").replace("\\", "/")
 P = {k: np.array(v, float) for k, v in chibi.positions().items()}
 SPINE = ["spine_01", "spine_02", "spine_03", "spine_04", "spine_05"]
 DRIVEN = ["pelvis"] + SPINE + ["head"] + [b + s for s in ("_r", "_l") for b in ("clavicle", "upperarm", "lowerarm", "hand", "thigh", "calf", "foot")]
@@ -268,7 +268,63 @@ def shove(t):
 
 clip("Push", 0.9, shove)
 
-READY = STAND
+
+# ---- climbing over a counter or a fallen shelf. The capsule really moves (FIVManeuver::GetLocation); hands and feet stay on the obstacle.
+CLIMB_EDGE, CLIMB_FAR, CLIMB_HEIGHT, CLIMB_TOP = 62.0, -100.0, 88.0, 110.0
+
+
+def smooth(a, b, t):
+    u = min(1, max(0, (t - a) / (b - a)))
+    return u * u * (3 - 2 * u)
+
+
+def climb_path(t):
+    """Distance still to go to the middle of the obstacle (negative = past it) and height above the floor, same as FIVManeuver::GetLocation."""
+    return CLIMB_EDGE + (CLIMB_FAR - CLIMB_EDGE) * smooth(0.2, 0.85, t), CLIMB_HEIGHT * (smooth(0.08, 0.38, t) - smooth(0.62, 0.92, t))
+
+
+def reach(pose, side, target):
+    """Hand position for a point in component space."""
+    rot, pos = solve(pose)
+    s = -1 if side == "r" else 1
+    return rot["spine_05"].T @ (np.array(target, float) - pos["upperarm_" + side]) * np.array([s, 1, 1.0])
+
+
+CLIMB_BODY = keys((0, dict(STAND)), (0.09, dict(root=(0, -2, -11), hip=(-14, 0, 0), chest=(-8, 0, 0), head=(12, 0, 0), ar=(3, 14, 6), al=(3, 14, 6))),
+                  (0.24, dict(root=(0, 0, 3), hip=(-10, 0, 0), chest=(-10, 0, 0), head=(12, 0, 0), ar=(3, 14, 16), al=(3, 14, 16))),
+                  (0.40, dict(root=(0, 4, 0), hip=(-34, 0, 5), chest=(-22, 0, 4), head=(20, 0, 0), ar=(4, 14, -18), al=(4, 14, -18), kr=0.55, kl=0.5)),
+                  (0.54, dict(root=(0, 0, 4), hip=(-26, 0, -8), chest=(-14, 0, -6), head=(14, 0, 0), ar=(6, 6, -24), al=(10, 4, -20), kr=0.5, kl=0.5)),
+                  (0.70, dict(root=(0, -2, 3), hip=(6, 0, -5), chest=(-4, 0, 0), head=(-4, 0, 0), ar=(17, -2, -4), al=(17, 2, 0), kr=0.3, kl=0.3)),
+                  (0.90, dict(root=(0, -2, -12), hip=(-16, 0, 0), chest=(-12, 0, 0), head=(8, 0, 0), ar=(14, 8, -12), al=(14, 8, -12), kr=0.4, kl=0.4)), (1, dict(STAND)))
+# (distance to the middle, height) of each foot in the room
+FOOT_R = keys(*((t, dict(fr=(0, x, z))) for t, x, z in ((0, 62, 0), (0.12, 62, 0), (0.26, 50, 45), (0.36, 14, 114), (0.44, 8, 110), (0.56, 6, 110), (0.70, -48, 118), (0.86, -92, 18), (0.92, -98, 0), (1, -100, 0))))
+FOOT_L = keys(*((t, dict(fl=(0, x, z))) for t, x, z in ((0, 62, 0), (0.15, 62, 0), (0.30, 56, 50), (0.45, 36, 96), (0.56, 2, 126), (0.66, -52, 110), (0.80, -95, 28), (0.88, -106, 0), (1, -100, 0))))
+
+
+def climbing(t):
+    left, height = climb_path(t)
+    pose = CLIMB_BODY(t)
+    for side, feet, ball in (("r", FOOT_R, "pr"), ("l", FOOT_L, "pl")):
+        x, z = feet(t)["f" + side][1:]
+        pose["f" + side] = np.array([2, left - x, z - height])
+        off = min(1, max(0, z / 40)) * (1 - smooth(0.34, 0.40, t) * (1 - smooth(0.54, 0.62, t)) * (side == "r"))
+        pose[ball] = 35 * off
+    # both palms on the top; they walk forward once, the left one lets go last
+    for side, start, end in (("r", 0.13, 0.50), ("l", 0.13, 0.58)):
+        k = smooth(start, start + 0.08, t) * (1 - smooth(end, end + 0.09, t))
+        if k > 0:
+            palm = 26 - 48 * smooth(0.36, 0.46, t)
+            goal = reach(pose, side, (-14 if side == "r" else 14, left - palm, CLIMB_TOP + 5 - height))
+            pose["a" + side] = np.array(pose["a" + side], float) * (1 - k) + goal * k
+            pose["e" + side] = np.array([1, -0.6, 0.1])
+            pose["h" + side] = np.array([50 * k, 0, 0])
+    return pose
+
+
+clip("ClimbOver", 0.9, climbing)
+SHOVE = dict(root=(0, 9, -10), hip=(-26, 0, 0), chest=(-14, 0, 0), head=(16, 0, 0), ar=(1, 28, 4), al=(1, 28, 4), er=(1, -0.3, -0.4), el=(1, -0.3, -0.4), hr=(60, 0, 0), hl=(60, 0, 0), fr=(3, -20, 0), pr=30, fl=(2, 12, 0))
+clip("PushOver", 0.6, keys((0, STAND), (0.12, dict(root=(0, -5, -7), hip=(4, 0, 0), chest=(6, 0, 0), ar=(3, 9, -3), al=(3, 9, -3), er=(1, -0.7, -0.4), el=(1, -0.7, -0.4), hr=(60, 0, 0), hl=(60, 0, 0), fr=(3, -10, 0), pr=12, fl=(2, 4, 0))),
+                           (0.32, SHOVE), (0.55, add(SHOVE, root=(0, 3, -2), chest=(-5, 0, 0), ar=(0, 2, -3), al=(0, 2, -3))), (1, STAND)))
 clip("Vault", 0.42, keys((0, dict(root=(0, 0, -8), hip=(-15, 0, 0), ar=(2, 18, -12), al=(2, 18, -12))),
                          (0.45, dict(root=(0, 0, 4), hip=(-28, 0, 0), chest=(-10, 0, 0), head=(14, 0, 0), ar=(3, 12, -24), al=(3, 12, -24), fr=(6, 12, 24), fl=(6, 2, 26), pr=25, pl=30, kr=0.5, kl=0.5)),
                          (1, dict(root=(0, 0, -7), hip=(-10, 0, 0), ar=(10, 4, -16), al=(10, 4, -16)))))
@@ -467,6 +523,8 @@ clip("Kick", 0.9, keys((0, dict(T_STAND)), (0.3, KICK_READY), (0.44, KICK_OUT), 
 
 
 if __name__ == "__main__":
+    ONLY = [n for n in sys.argv[1:] if n in CLIPS]      # moves.py ClimbOver PushOver: just these
+    CLIPS = {n: CLIPS[n] for n in ONLY} if ONLY else CLIPS
     os.makedirs(OUT, exist_ok=True)
     for old in os.listdir(OUT):
         os.remove(f"{OUT}/{old}")

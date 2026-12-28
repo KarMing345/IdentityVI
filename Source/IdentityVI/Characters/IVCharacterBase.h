@@ -12,6 +12,25 @@ class UIVInteractionComponent;
 class USpringArmComponent;
 struct FInputActionValue;
 
+/** 翻越或推架子的路线。所有人都收到，服务器和本人用同一条路线移动。 */
+USTRUCT()
+struct FIVManeuver
+{
+	GENERATED_BODY()
+
+	UPROPERTY() TObjectPtr<AActor> Obstacle;
+	UPROPERTY() FVector From = FVector::ZeroVector;
+	UPROPERTY() FVector Edge = FVector::ZeroVector;
+	UPROPERTY() FVector To = FVector::ZeroVector;
+	UPROPERTY() float Yaw = 0.f;
+	UPROPERTY() float Height = 0.f;
+	UPROPERTY() float Seconds = 1.f;
+	UPROPERTY() bool bClimb = false;
+
+	/** Alpha 0–1。数值和 Tools/Art/moves.py 的 climb_path 一致，手脚才会贴着障碍物。 */
+	FVector GetLocation(float Alpha) const;
+};
+
 /** 临时移速倍率：冲刺、减速、硬直、眩晕都用它。新的会覆盖旧的。 */
 USTRUCT()
 struct FIVSpeedModifier
@@ -49,8 +68,17 @@ public:
 
 	/** 仅服务器。倍率 0 = 定身。 */
 	void ApplySpeedModifier(float Multiplier, float Seconds, bool bDizzy = false);
-	/** 仅服务器：把角色移到障碍物另一侧，并在各客户端播放翻越动作。 */
-	void VaultTo(const FVector& Destination);
+	/**
+	 * 仅服务器：爬过障碍物。Edge = 这一侧贴着障碍物的位置，Far = 另一侧落地的位置，Height = 身体要抬多高。
+	 * 胶囊体真的沿着路线移动，所以爬到一半时打得到人。
+	 */
+	void ClimbOver(AActor& Obstacle, const FVector& Edge, const FVector& Far, float Height, float Seconds);
+	/** 仅服务器：站到 Place，面向 Toward，用力推。 */
+	void PushOver(AActor& Obstacle, const FVector& Place, const FVector& Toward, float Seconds);
+	/** 正在翻越或推架子；期间不能走动、交互或攻击。 */
+	bool IsManeuvering() const { return ManeuverTime >= 0.f; }
+	/** 正在翻或推的东西；它不能替这个人挡住攻击。 */
+	AActor* GetManeuverObstacle() const { return IsManeuvering() ? Maneuver.Obstacle.Get() : nullptr; }
 
 	UIVInteractionComponent* GetInteraction() const { return Interaction; }
 	UIVAbilityComponent* GetAbilities() const { return Abilities; }
@@ -63,6 +91,8 @@ protected:
 	void RecalculateSpeed();
 
 	virtual void OnAttackPressed() {}
+	/** 被抱走、逃脱等情况：不再沿路线移动。 */
+	void CancelManeuver();
 	double GetServerTime() const;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IV") TObjectPtr<USpringArmComponent> CameraBoom;
@@ -83,8 +113,8 @@ protected:
 private:
 	UFUNCTION() void OnRep_SpeedModifier();
 	bool IsSpeedModifierActive() const;
-	UFUNCTION(NetMulticast, Reliable) void MulticastVaulted(FVector From, FVector To);
-	void TickVaultVisual(float DeltaSeconds);
+	UFUNCTION(NetMulticast, Reliable) void MulticastManeuver(const FIVManeuver& InManeuver);
+	void TickManeuver(float DeltaSeconds);
 
 	void Move(const FInputActionValue& Value);
 	void Look(const FInputActionValue& Value);
@@ -101,7 +131,7 @@ private:
 	UPROPERTY(ReplicatedUsing = OnRep_SpeedModifier) FIVSpeedModifier SpeedModifier;
 	FTimerHandle SpeedModifierTimer;
 
-	/** 规则上是瞬间到达对面，画面上让模型从原处跃过去。 */
-	FVector VaultOffset = FVector::ZeroVector;
-	float VaultTime = -1.f;
+	UPROPERTY() FIVManeuver Maneuver;
+	/** 已经过了几秒；负数 = 没有在做。 */
+	float ManeuverTime = -1.f;
 };

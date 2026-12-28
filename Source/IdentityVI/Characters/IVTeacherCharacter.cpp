@@ -17,6 +17,19 @@
 
 AIVTeacherCharacter::AIVTeacherCharacter()
 {
+	// 被砸晕时头上的星星，平时看不见
+	const auto MakeEffect = [this](const FName Name)
+	{
+		UStaticMeshComponent* Effect = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+		Effect->SetupAttachment(RootComponent);
+		Effect->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Effect->SetCastShadow(false);
+		Effect->SetVisibility(false);
+		return Effect;
+	};
+	StunRing = MakeEffect(TEXT("StunRing"));
+	StunStars = { MakeEffect(TEXT("StunStar0")), MakeEffect(TEXT("StunStar1")), MakeEffect(TEXT("StunStar2")) };
+
 	// 模型和握持角度在 BP_Teacher 里设置
 	RecordBook = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("RecordBook"));
 	RecordBook->SetupAttachment(GetMesh(), TEXT("hand_l"));
@@ -24,6 +37,54 @@ AIVTeacherCharacter::AIVTeacherCharacter()
 	Ruler = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Ruler"));
 	Ruler->SetupAttachment(GetMesh(), TEXT("hand_r"));
 	Ruler->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+}
+
+void AIVTeacherCharacter::BeginPlay()
+{
+	Super::BeginPlay();
+	StunRing->SetStaticMesh(IVFeedback::LoadMesh(TEXT("StunRing")));
+	for (UStaticMeshComponent* Star : StunStars)
+	{
+		Star->SetStaticMesh(IVFeedback::LoadMesh(TEXT("StunStar")));
+	}
+}
+
+void AIVTeacherCharacter::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	TickStunStars(DeltaSeconds);
+}
+
+void AIVTeacherCharacter::TickStunStars(float DeltaSeconds)
+{
+	constexpr float PopSeconds = 0.18f;
+	constexpr double Turn = 330.0;		// 度 / 秒，大约 1 秒一圈
+	constexpr double Radius = 44.0;
+	constexpr double AboveHead = 84.0;	// Q 版的头很高，从头部骨骼往上算
+	StunShown = FMath::Clamp(StunShown + (IsDizzy() ? DeltaSeconds : -DeltaSeconds) / PopSeconds, 0.f, 1.f);
+	const bool bShow = StunShown > 0.f;
+	StunRing->SetVisibility(bShow);
+	for (UStaticMeshComponent* Star : StunStars)
+	{
+		Star->SetVisibility(bShow);
+	}
+	if (!bShow)
+	{
+		return;
+	}
+	const double Now = GetWorld()->GetTimeSeconds();
+	const FVector Center = GetMesh()->GetBoneLocation(TEXT("head")) + FVector(0.0, 0.0, AboveHead);
+	const FRotator Tilt(8.0 * FMath::Sin(Now * 3.0), 0.0, 8.0 * FMath::Cos(Now * 3.0));	// 整圈轻轻摇晃
+	const double Spin = FMath::Fmod(Now * Turn, 360.0);
+	StunRing->SetWorldLocationAndRotation(Center, Tilt.Quaternion() * FRotator(0.0, Spin, 0.0).Quaternion());
+	StunRing->SetWorldScale3D(FVector(StunShown));
+	for (int32 Index = 0; Index < StunStars.Num(); ++Index)
+	{
+		const FVector Out = FRotator(0.0, Spin + 120.0 * Index, 0.0).Vector() * Radius * StunShown;
+		const FVector Bob(0.0, 0.0, 4.0 * FMath::Sin(Now * 7.0 + Index * 2.1));
+		StunStars[Index]->SetWorldLocationAndRotation(Center + Tilt.RotateVector(Out) + Bob, FRotator(0.0, Now * 200.0 + 40.0 * Index, 0.0));
+		StunStars[Index]->SetWorldScale3D(FVector(StunShown));
+	}
 }
 
 void AIVTeacherCharacter::PossessedBy(AController* NewController)
@@ -163,6 +224,7 @@ AIVStudentCharacter* AIVTeacherCharacter::FindAttackVictim() const
 		// 不能隔着墙或书架打到人
 		FCollisionQueryParams SightParams = Params;
 		SightParams.AddIgnoredActor(Student);
+		SightParams.AddIgnoredActor(Student->GetManeuverObstacle());	// 正在翻的柜台、正在推的架子挡不住尺
 		if (!GetWorld()->LineTraceTestByChannel(Start, Student->GetActorLocation(), ECC_Visibility, SightParams))
 		{
 			return Student;

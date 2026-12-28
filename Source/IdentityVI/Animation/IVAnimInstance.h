@@ -32,7 +32,7 @@ public:
 	virtual void NativeUpdateAnimation(float DeltaSeconds) override;
 
 	/** 播放一次。移动时只动上半身，除非 bFullBody。 */
-	void PlayAction(FName Name, bool bFullBody = false);
+	void PlayAction(FName Name, bool bFullBody = false, float Seconds = 0.f);
 	void StopAction();
 	/** 一次性动作暂停一小会儿（打击感）。 */
 	void FreezeAction(float Seconds) { FreezeLeft = Seconds; }
@@ -55,6 +55,7 @@ private:
 	TArray<FIVAnimLayer> Base;
 	FIVAnimLayer Carry;
 	FIVAnimLayer Action;
+	float ActionRate = 1.f;
 	bool bActionFullBody = false;
 	bool bActionStopping = false;
 	/** 1 = 站着不动，一次性动作可以用到腿。 */

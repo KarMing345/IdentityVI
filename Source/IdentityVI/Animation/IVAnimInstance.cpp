@@ -182,14 +182,14 @@ void UIVAnimInstance::NativeInitializeAnimation()
 	// 换职业模型时会重新初始化；先读好，对局中就不会卡顿
 	if (Cast<AIVTeacherCharacter>(TryGetPawnOwner()))
 	{
-		for (const TCHAR* Name : { TEXT("Teacher_Idle"), TEXT("Teacher_Walk"), TEXT("Teacher_Run"), TEXT("Attack"), TEXT("RollCall"), TEXT("NoRunning"), TEXT("Grab"), TEXT("Carry"), TEXT("Stunned"), TEXT("Push"), TEXT("Kick"), TEXT("Place"), TEXT("Vault"), TEXT("Teacher_Wipe"), TEXT("Teacher_Look"), TEXT("Teacher_Menu") })
+		for (const TCHAR* Name : { TEXT("Teacher_Idle"), TEXT("Teacher_Walk"), TEXT("Teacher_Run"), TEXT("Attack"), TEXT("RollCall"), TEXT("NoRunning"), TEXT("Grab"), TEXT("Carry"), TEXT("Stunned"), TEXT("Push"), TEXT("Kick"), TEXT("Place"), TEXT("ClimbOver"), TEXT("Teacher_Wipe"), TEXT("Teacher_Look"), TEXT("Teacher_Menu") })
 		{
 			Find(Name);
 		}
 	}
 	else if (Cast<AIVStudentCharacter>(TryGetPawnOwner()))
 	{
-		for (const TCHAR* Name : { TEXT("Idle"), TEXT("Walk"), TEXT("Sneak"), TEXT("SneakWalk"), TEXT("Hack"), TEXT("Help"), TEXT("Keypad"), TEXT("Push"), TEXT("Vault"), TEXT("Hit"), TEXT("Down"), TEXT("Crawl"), TEXT("Carried"), TEXT("Detained"), TEXT("Hurt_Idle"), TEXT("Hurt_Run"), TEXT("Fall"), TEXT("GetUp"), TEXT("Freed"), TEXT("Cheer"), TEXT("Look") })
+		for (const TCHAR* Name : { TEXT("Idle"), TEXT("Walk"), TEXT("Sneak"), TEXT("SneakWalk"), TEXT("Hack"), TEXT("Help"), TEXT("Keypad"), TEXT("Push"), TEXT("ClimbOver"), TEXT("PushOver"), TEXT("Hit"), TEXT("Down"), TEXT("Crawl"), TEXT("Carried"), TEXT("Detained"), TEXT("Hurt_Idle"), TEXT("Hurt_Run"), TEXT("Fall"), TEXT("GetUp"), TEXT("Freed"), TEXT("Cheer"), TEXT("Look") })
 		{
 			Find(Name);
 		}
@@ -316,9 +316,9 @@ void UIVAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	UpdateExtras(*Character, Speed, DeltaSeconds);
 	if (Action.Sequence)
 	{
-		Advance(Action, FreezeLeft > 0.f ? 0.f : DeltaSeconds);
+		Advance(Action, FreezeLeft > 0.f ? 0.f : DeltaSeconds * ActionRate);
 		FreezeLeft = FMath::Max(0.f, FreezeLeft - DeltaSeconds);
-		const bool bEnding = bActionStopping || Action.Time > Action.Sequence->GetPlayLength() - ActionOutSeconds;
+		const bool bEnding = bActionStopping || Action.Time > Action.Sequence->GetPlayLength() - ActionOutSeconds * ActionRate;
 		Action.Weight = FMath::Clamp(Action.Weight + (bEnding ? -DeltaSeconds / ActionOutSeconds : DeltaSeconds / ActionInSeconds), 0.f, 1.f);
 		if (bEnding && Action.Weight <= 0.f)
 		{
@@ -409,7 +409,7 @@ void UIVAnimInstance::UpdateExtras(const AIVCharacterBase& Character, float Spee
 	}
 }
 
-void UIVAnimInstance::PlayAction(FName Name, bool bFullBody)
+void UIVAnimInstance::PlayAction(FName Name, bool bFullBody, float Seconds)
 {
 	if (UAnimSequence* Sequence = Find(Name))
 	{
@@ -417,6 +417,7 @@ void UIVAnimInstance::PlayAction(FName Name, bool bFullBody)
 		Action.Sequence = Sequence;
 		Action.Time = 0.f;	// 保留权重：连续两个动作之间不会跳一下
 		Action.bLoop = false;
+		ActionRate = Seconds > 0.f ? Sequence->GetPlayLength() / Seconds : 1.f;
 		bActionFullBody = bFullBody;
 		bActionStopping = false;
 		bLookingAround = false;

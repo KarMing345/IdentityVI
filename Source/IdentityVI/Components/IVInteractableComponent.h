@@ -30,6 +30,9 @@ public:
 	/** 按一次就会做完，不用一直按着；走开或被打断才会停。 */
 	virtual bool IsTapInteraction() const { return false; }
 
+	/** 用空格按住（破解电脑），不是 E。松手或移动都会立刻中断。 */
+	virtual bool UsesHackKey() const { return false; }
+
 	/** 该角色此刻的效率倍率；0 表示占着位置但没有进度。仅服务器。 */
 	virtual float GetWorkRate(const AIVCharacterBase& Character, int32 NumParticipants) const { return 1.f; }
 
@@ -69,6 +72,7 @@ public:
 	bool CanInteract(const AIVCharacterBase& Character) const;
 	bool IsInRange(const AIVCharacterBase& Character) const;
 	bool IsTap() const { return GetRules()->IsTapInteraction(); }
+	bool UsesHackKey() const { return GetRules()->UsesHackKey(); }
 	/** 对这个角色来说按一次就够：按一次的动作，或按下立即完成。 */
 	bool IsOnePress(const AIVCharacterBase& Character) const { return IsTap() || GetRules()->GetInteractSeconds(Character) <= 0.f; }
 	bool HasLineOfSight(const AIVCharacterBase& Character) const;

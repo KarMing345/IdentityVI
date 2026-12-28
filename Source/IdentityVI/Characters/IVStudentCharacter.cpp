@@ -168,10 +168,11 @@ void AIVStudentCharacter::HandleStateChanged(EIVStudentState OldState, EIVStuden
 	GetCapsuleComponent()->SetCollisionEnabled(bHeld || bFinal ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryAndPhysics);
 	if (bHeld || bFinal)
 	{
+		CancelManeuver();
 		GetCharacterMovement()->StopMovementImmediately();
 		GetCharacterMovement()->DisableMovement();
 	}
-	else if (GetCharacterMovement()->MovementMode == MOVE_None)
+	else if (GetCharacterMovement()->MovementMode == MOVE_None && !IsManeuvering())
 	{
 		GetCharacterMovement()->SetMovementMode(MOVE_Falling);
 	}
@@ -210,7 +211,10 @@ void AIVStudentCharacter::PlayStateVisuals(EIVStudentState OldState, EIVStudentS
 	case EIVStudentState::Warned:
 		if (OldState == EIVStudentState::Healthy)
 		{
-			IVFeedback::PlayAction(*this, TEXT("Hit"));
+			if (!IsManeuvering())	// 翻到一半被打中：继续翻完，不要突然站直
+			{
+				IVFeedback::PlayAction(*this, TEXT("Hit"));
+			}
 		}
 		else
 		{

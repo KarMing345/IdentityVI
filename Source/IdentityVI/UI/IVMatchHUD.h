@@ -6,10 +6,14 @@
 #include "IVMatchHUD.generated.h"
 
 class AIVCharacterBase;
+class AIVDetentionChair;
+class AIVFootprints;
 class AIVGameState;
 class AIVPlayerState;
 class AIVStudentCharacter;
+class AIVTeacherCharacter;
 class UIVInteractableComponent;
+class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UMeshComponent;
 
@@ -43,6 +47,8 @@ private:
 	void Flash(const FLinearColor& Color) { FlashColor = Color; FlashTime = Now; }
 	/** 给目前能互动的东西加一层微光，只有自己看得到。 */
 	void HighlightTarget(const UIVInteractableComponent* Target);
+	/** 老师抱着学生时，所有空的留堂椅发光，隔着墙也看得到；最近的一张是黄色。 */
+	void UpdateChairs(const AIVTeacherCharacter* Teacher);
 
 	// ---- 各个区块 ----
 	void DrawWaiting();
@@ -122,6 +128,11 @@ private:
 	FBox2D MapBounds = FBox2D(ForceInit);
 
 	UPROPERTY() TObjectPtr<UMaterialInterface> HighlightMaterial;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> NearChairGlow;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> FarChairGlow;
+	/** 正在发光的椅子。 */
+	TArray<TWeakObjectPtr<AIVDetentionChair>> GlowingChairs;
+	UPROPERTY() TObjectPtr<AIVFootprints> Footprints;
 	TWeakObjectPtr<AActor> Highlighted;
 	TArray<TWeakObjectPtr<UMeshComponent>> HighlightedMeshes;
 };
