@@ -29,6 +29,7 @@ enum class EIVMatchPhase : uint8
 	Preparing,
 	Decoding,
 	ExitPowered,
+	Closing,		// 最后的镜头：斩杀，或椅子上最后的学生晕倒。之后才是结算
 	Finished
 };
 

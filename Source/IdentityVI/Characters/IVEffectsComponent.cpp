@@ -11,6 +11,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/IVFeedback.h"
+#include "Core/IVGameState.h"
 #include "Core/IVPlayerState.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
@@ -54,7 +55,7 @@ UIVEffectsComponent::UIVEffectsComponent()
 void UIVEffectsComponent::BeginPlay()
 {
 	Super::BeginPlay();
-	for (const TCHAR* Name : { TEXT("FxRing"), TEXT("FxFan"), TEXT("FxArc"), TEXT("FxOrb"), TEXT("FxBubble"), TEXT("FxStreak"), TEXT("FxChevron"), TEXT("FxPillar") })
+	for (const TCHAR* Name : { TEXT("FxRing"), TEXT("FxFan"), TEXT("FxArc"), TEXT("FxOrb"), TEXT("FxBubble"), TEXT("FxStreak"), TEXT("FxChevron"), TEXT("FxPillar"), TEXT("StunRing"), TEXT("StunStar") })
 	{
 		Preloaded.Add(IVFeedback::LoadMesh(Name));
 	}
@@ -163,6 +164,7 @@ void UIVEffectsComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 	});
 	TickState();
 	TickAimFan();
+	TickRulerTrail();
 }
 
 int32 UIVEffectsComponent::GetNumVisible() const
@@ -330,6 +332,7 @@ void UIVEffectsComponent::TickState()
 	const double Now = GetWorld()->GetTimeSeconds();
 	const FVector Floor = GetFloor(*Student);
 	const bool bActive = Student->GetStatus()->IsActive();
+	TickFaintStars(*Student);
 
 	// 被"不准跑"点中：脚下两圈红光，一圈往里缩
 	const bool bSlowed = bActive && Student->HasSpeedReason(EIVSpeedReason::Slowed);
@@ -398,6 +401,75 @@ void UIVEffectsComponent::TickState()
 			Mesh->SetWorldLocation(Head + FVector(FMath::Cos(Angle) * 32.0, FMath::Sin(Angle) * 32.0, 4.0 * FMath::Sin(Now * 4.0 + Index)));
 			Mesh->SetWorldScale3D(FVector(0.085));
 			Paint(*Mesh, IVUI::Sky, 1.f);
+		}
+	}
+}
+
+void UIVEffectsComponent::PlayThud(const FVector& Place)
+{
+	AddPiece(TEXT("FxRing"), 0.55f, 0.f, [Place](UStaticMeshComponent& Mesh, float Age)
+	{
+		Mesh.SetWorldLocation(Place + FVector(0.0, 0.0, 4.0));
+		Mesh.SetWorldScale3D(FVector(0.25 + 0.6 * EaseOut(Age)));
+		Paint(Mesh, FLinearColor(0.75f, 0.68f, 0.55f), 0.55f * (1.f - Age));
+	});
+}
+
+void UIVEffectsComponent::TickFaintStars(const AIVStudentCharacter& Student)
+{
+	constexpr float CollapseStars = 0.5f;
+	constexpr float CollapseStarsEnd = 12.f;	// 之后静静趴着
+	constexpr float FinisherFall = 6.48f;
+	const AIVGameState* Match = GetWorld()->GetGameState<AIVGameState>();
+	const float Collapse = Student.GetCollapseTime();
+	const float Finisher = Match && Student.IsInFinisher() ? Match->GetFinisherTime() : -1.f;
+	if (Finisher >= FinisherFall && !bThudded)
+	{
+		bThudded = true;
+		PlayThud(FVector(Student.GetActorLocation().X, Student.GetActorLocation().Y, Match->GetFinisher().Floor));
+	}
+	const bool bShow = (Collapse >= CollapseStars && Collapse < CollapseStarsEnd) || Finisher >= FinisherFall - 0.55f;
+	const double Now = GetWorld()->GetTimeSeconds();
+	// 头歪着也要在头的正上方：先找到头的中心
+	const FTransform Bone = Student.GetMesh()->GetSocketTransform(TEXT("head"));
+	const FVector Center = Bone.GetLocation() + Bone.GetUnitAxis(EAxis::X) * 20.0 + FVector(0.0, 0.0, 42.0);
+	if (UStaticMeshComponent* Mesh = Keep(TEXT("FaintRing"), TEXT("StunRing"), bShow))
+	{
+		Mesh->SetWorldLocationAndRotation(Center, FRotator(0.0, FMath::Fmod(Now * 260.0, 360.0), 0.0));
+		Mesh->SetWorldScale3D(FVector(0.75));
+	}
+	for (int32 Index = 0; Index < 3; ++Index)
+	{
+		if (UStaticMeshComponent* Mesh = Keep(*FString::Printf(TEXT("Faint%d"), Index), TEXT("StunStar"), bShow))
+		{
+			const FVector Out = FRotator(0.0, FMath::Fmod(Now * 260.0, 360.0) + 120.0 * Index, 0.0).Vector() * 33.0;
+			Mesh->SetWorldLocationAndRotation(Center + Out + FVector(0.0, 0.0, 3.0 * FMath::Sin(Now * 7.0 + Index * 2.1)), FRotator(0.0, Now * 200.0 + 40.0 * Index, 0.0));
+			Mesh->SetWorldScale3D(FVector(0.75));
+		}
+	}
+}
+
+void UIVEffectsComponent::TickRulerTrail()
+{
+	const AIVTeacherCharacter* Teacher = Cast<AIVTeacherCharacter>(GetOwner());
+	const AIVGameState* Match = GetWorld()->GetGameState<AIVGameState>();
+	if (!Teacher || !Match)
+	{
+		return;
+	}
+	const float Time = Teacher->IsInFinisher() ? Match->GetFinisherTime() : -1.f;
+	const bool bShow = Time > 4.72f && Time < 5.62f;
+	constexpr int32 TrailPieces = 5;
+	for (int32 Index = 0; Index < TrailPieces; ++Index)
+	{
+		if (UStaticMeshComponent* Mesh = Keep(*FString::Printf(TEXT("Trail%d"), Index), TEXT("FxArc"), bShow))
+		{
+			// 老师往自己的左边转，光拖在右边
+			const FVector Hand = Teacher->GetMesh()->GetBoneLocation(TEXT("hand_r"));
+			const double Yaw = (Hand - Teacher->GetActorLocation()).Rotation().Yaw + 14.0 + Index * 24.0;
+			Mesh->SetWorldLocationAndRotation(FVector(Teacher->GetActorLocation().X, Teacher->GetActorLocation().Y, Hand.Z - Index * 2.0), FRotator(0.0, Yaw, 0.0));
+			Mesh->SetWorldScale3D(FVector(0.86, 0.86, 0.5));
+			Paint(*Mesh, IVUI::Lamp, 0.6f * (1.f - Index / static_cast<float>(TrailPieces)) * FMath::Min(1.f, (5.62f - Time) * 8.f));
 		}
 	}
 }

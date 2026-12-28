@@ -4,7 +4,9 @@
 #include "Camera/CameraComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/ExponentialHeightFog.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
@@ -70,7 +72,10 @@ void UIVScreenshotTour::Tick(float DeltaTime)
 			Cast<ACameraActor>(Camera)->GetCameraComponent()->SetFieldOfView(FCString::Atof(*Parts[6]));
 			for (AActor* Actor : TActorRange<AActor>(GetWorld()))
 			{
-				if (Actor->ActorHasTag(TEXT("Roof")) || Actor->IsA<AExponentialHeightFog>())
+				// 最初的 L_Library 没有 Roof 标记，看模型名称
+				const UStaticMeshComponent* Model = Actor->FindComponentByClass<UStaticMeshComponent>();
+				const FString MeshName = GetNameSafe(Model ? Model->GetStaticMesh() : nullptr);
+				if (Actor->ActorHasTag(TEXT("Roof")) || MeshName.StartsWith(TEXT("SM_Ceiling")) || MeshName == TEXT("SM_LightPanel") || Actor->IsA<AExponentialHeightFog>())
 				{
 					Actor->SetActorHiddenInGame(true);
 				}

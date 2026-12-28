@@ -76,6 +76,11 @@ private:
 	bool IsInSight(const FVector& Location, const AActor* Ignored) const;
 	/** 开场镜头：黑幕拉开，下面一张角色卡。返回 true = 还在播，其他东西先不画。 */
 	bool DrawIntro(const AIVGameState& Match, const AIVPlayerState& Own, const AIVCharacterBase* Character);
+	/** 斩杀镜头：黑边、眼镜反光、打中时的闪光和音效。返回 true = 还在播，其他东西先不画。 */
+	bool DrawFinisher(const AIVGameState& Match);
+	/** 自己在椅子上晕倒：黑边，最后变暗。 */
+	bool DrawCollapse(const AIVStudentCharacter* Student);
+	void DrawBars(float Alpha);
 	void DrawSpectating(const AIVPlayerState& Own);
 	void DrawTeacherMarkers();
 	/** 隔着墙也看得到的电脑边缘。学生只有最近的一台，老师是全部；Viewer 为空 = 全部关掉。 */
@@ -122,6 +127,8 @@ private:
 	EIVMatchPhase SeenPhase = EIVMatchPhase::WaitingForPlayers;
 	double PhaseTime = 0.0;
 	float SeenIntro = -1.f;
+	float SeenFinisher = 0.f;
+	bool bSeenLastStand = false;
 	int32 SeenTerminals = 0;
 	int32 SeenEscaped = 0;
 	int32 SeenHits = 0;

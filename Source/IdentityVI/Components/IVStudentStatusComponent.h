@@ -36,6 +36,8 @@ public:
 
 	// ---- 仅服务器 ----
 	bool TrySetState(EIVStudentState NewState);
+	/** 最近一次倒地的时刻。 */
+	double GetDownedTime() const { return DownedTime; }
 	/** 老师击中。返回是否有效（无敌或已倒地时无效）。 */
 	bool ApplyHit();
 	/** 刚被放上椅子时调用；按上椅次数决定起始秒数，或直接淘汰。 */
@@ -63,6 +65,7 @@ private:
 	float DetainedSeconds = 0.f;
 	int32 DetentionCount = 0;
 	double InvulnerableUntil = 0.0;
+	double DownedTime = 0.0;
 	/** 倒地淘汰的倒数与挣脱的进度共用：两个状态互斥。 */
 	FTimerHandle StateTimer;
 };

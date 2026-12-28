@@ -28,6 +28,9 @@ public:
 	/** 点名：在几秒内描出学生的轮廓，隔着墙也看得到，头上有光柱。只在老师自己的画面调用。 */
 	void Outline(AIVStudentCharacter& Student, float Seconds);
 
+	/** 重重落地：一圈灰尘。 */
+	void PlayThud(const FVector& Place);
+
 	/** 高亮互动目标时要跳过这些模型。 */
 	static const FName MeshTag;
 	/** 目前看得到几个，给自动测试看。 */
@@ -61,6 +64,10 @@ private:
 	UStaticMeshComponent* Keep(FName Key, const TCHAR* MeshName, bool bShow);
 	void TickState();
 	void TickAimFan();
+	/** 斩杀转身时，尺拖出的光。 */
+	void TickRulerTrail();
+	/** 晕倒的学生头上的星星。 */
+	void TickFaintStars(const AIVStudentCharacter& Student);
 	void AddGhost();
 
 	TArray<FPiece> Pieces;
@@ -70,4 +77,5 @@ private:
 	UPROPERTY(Transient) TArray<TObjectPtr<UObject>> Preloaded;
 	UPROPERTY(Transient) TMap<FName, TObjectPtr<UStaticMeshComponent>> Kept;
 	double NextGhostTime = 0.0;
+	bool bThudded = false;
 };

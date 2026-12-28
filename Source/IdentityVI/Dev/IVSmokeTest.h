@@ -58,6 +58,10 @@ private:
 	TMap<TWeakObjectPtr<AIVStudentCharacter>, double> HelpingSince;
 	/** -IVCloseUp：用侧前方的镜头连拍老师和第一个学生，检查动作。 */
 	void TickCloseUp();
+	/** 斩杀和椅子淘汰：连拍，并在每个进程检查两人站的位置。 */
+	void TickScenes(const AIVGameState& Match);
+	float LastSceneTime = -1.f;
+	bool bSceneChecked = false;
 	double NextCloseUp = 0.0;
 	int32 CloseUpIndex = 0;
 	int32 IntroShots = 0;

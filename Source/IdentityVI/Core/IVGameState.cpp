@@ -1,5 +1,7 @@
 #include "Core/IVGameState.h"
 
+#include "Characters/IVStudentCharacter.h"
+#include "Characters/IVTeacherCharacter.h"
 #include "Data/IVMatchConfig.h"
 #include "Net/UnrealNetwork.h"
 
@@ -14,11 +16,13 @@ void AIVGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(AIVGameState, MatchEndServerTime);
 	DOREPLIFETIME(AIVGameState, BellEndServerTime);
 	DOREPLIFETIME(AIVGameState, IntroStartServerTime);
+	DOREPLIFETIME(AIVGameState, LastStudent);
+	DOREPLIFETIME(AIVGameState, Finisher);
 }
 
 float AIVGameState::GetRemainingSeconds() const
 {
-	if (MatchEndServerTime <= 0.0 || Phase == EIVMatchPhase::Finished)
+	if (MatchEndServerTime <= 0.0 || Phase == EIVMatchPhase::Closing || Phase == EIVMatchPhase::Finished)
 	{
 		return 0.f;
 	}

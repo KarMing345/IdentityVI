@@ -7,9 +7,11 @@
 #include "Components/IVInteractionComponent.h"
 #include "Components/IVStudentStatusComponent.h"
 #include "Components/InputComponent.h"
+#include "Core/IVCameraManager.h"
 #include "Core/IVGameState.h"
 #include "Core/IVLobbyGameMode.h"
 #include "Core/IVPlayerState.h"
+#include "Data/IVMatchConfig.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -18,6 +20,22 @@
 #include "Online/IVSessionSubsystem.h"
 #include "UI/IVHUDWidget.h"
 #include "UI/IVLeaveWidget.h"
+
+AIVPlayerController::AIVPlayerController()
+{
+	PlayerCameraManagerClass = AIVCameraManager::StaticClass();
+}
+
+void AIVPlayerController::PawnLeavingGame()
+{
+	// 在椅子上被淘汰的人离开游戏后，身体仍然留在那里
+	if (const AIVStudentCharacter* Student = GetPawn<AIVStudentCharacter>(); Student && Student->GetCollapseTime() >= 0.f)
+	{
+		UnPossess();
+		return;
+	}
+	Super::PawnLeavingGame();
+}
 
 void AIVPlayerController::BeginPlay()
 {
@@ -96,6 +114,10 @@ void AIVPlayerController::UpdateSpectating(bool bNext)
 	if (!Match || !Match->IsPlayPhase() || !Own || Own->GetTeam() != EIVTeam::Student || !IV::IsFinalState(Own->GetStudentState()))
 	{
 		return;
+	}
+	if (const AIVStudentCharacter* Body = GetPawn<AIVStudentCharacter>(); Body && Body->GetCollapseTime() >= 0.f && Body->GetCollapseTime() < UIVMatchConfig::Get(this).ChairCollapseSeconds)
+	{
+		return;	// 先看完自己晕倒
 	}
 	TArray<AIVStudentCharacter*> Teammates;
 	for (AIVStudentCharacter* Student : TActorRange<AIVStudentCharacter>(GetWorld()))

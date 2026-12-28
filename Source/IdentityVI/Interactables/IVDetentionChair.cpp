@@ -27,15 +27,16 @@ void AIVDetentionChair::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AIVDetentionChair, Occupant);
+	DOREPLIFETIME(AIVDetentionChair, bUsedUp);
 }
 
 bool AIVDetentionChair::CanInteract(const AIVCharacterBase& Character) const
 {
 	if (const AIVTeacherCharacter* Teacher = Cast<AIVTeacherCharacter>(&Character))
 	{
-		return !Occupant && Teacher->GetCarriedStudent();
+		return IsFree() && Teacher->GetCarriedStudent();
 	}
-	return Occupant && Occupant != &Character;
+	return Occupant && Occupant != &Character && Occupant->GetStatus()->GetState() == EIVStudentState::Detained;
 }
 
 float AIVDetentionChair::GetInteractSeconds(const AIVCharacterBase& Character) const
@@ -97,7 +98,14 @@ void AIVDetentionChair::Seat(AIVStudentCharacter& Student)
 
 void AIVDetentionChair::HandleOccupantStateChanged(EIVStudentState OldState, EIVStudentState NewState)
 {
-	if (NewState != EIVStudentState::Detained)
+	if (NewState == EIVStudentState::Eliminated)
+	{
+		// 晕倒后一直趴在这里，椅子不能再用
+		bUsedUp = true;
+		GetWorldTimerManager().ClearTimer(TickTimer);
+		Interactable->RemoveAllParticipants();
+	}
+	else if (NewState != EIVStudentState::Detained)
 	{
 		Vacate();
 	}

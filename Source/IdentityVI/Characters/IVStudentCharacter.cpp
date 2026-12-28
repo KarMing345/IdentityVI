@@ -1,6 +1,7 @@
 #include "Characters/IVStudentCharacter.h"
 
 #include "Abilities/IVAbility.h"
+#include "Characters/IVEffectsComponent.h"
 #include "Characters/IVTeacherCharacter.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/IVAbilityComponent.h"
@@ -11,6 +12,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Core/IVFeedback.h"
 #include "Core/IVGameMode.h"
+#include "Core/IVGameState.h"
 #include "Core/IVPlayerState.h"
 #include "Data/IVMatchConfig.h"
 #include "Data/IVStudentRoleData.h"
@@ -35,6 +37,7 @@ void AIVStudentCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME_CONDITION(AIVStudentCharacter, BlockedVault, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(AIVStudentCharacter, VaultBlockedUntil, COND_OwnerOnly);
+	DOREPLIFETIME(AIVStudentCharacter, CollapseServerTime);
 }
 
 void AIVStudentCharacter::NoteVault(AActor* VaultPoint)
@@ -60,6 +63,10 @@ void AIVStudentCharacter::TickSelfRecovery()
 	// 要静止不动，而且没有队友正在扶
 	constexpr double StillSpeedSquared = 10.0 * 10.0;
 	const UIVMatchConfig& Config = UIVMatchConfig::Get(this);
+	if (GetWorld()->GetGameState<AIVGameState>()->GetLastStudent() == this)
+	{
+		return;	// 没有人能来扶了
+	}
 	if (Interactable->GetNumParticipants() == 0 && Interactable->GetProgress() < Config.SelfRecoverMax && GetVelocity().SizeSquared2D() < StillSpeedSquared)
 	{
 		Interactable->AddProgress(Config.SelfRecoverMax * 0.1f / Config.SelfRecoverSeconds, Config.SelfRecoverMax);
@@ -75,6 +82,11 @@ void AIVStudentCharacter::PostInitializeComponents()
 void AIVStudentCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	TickCollapse();
+	if (!GetPlayerState())
+	{
+		return;	// 玩家离开了，人还趴在椅子上：保持原来的样子
+	}
 
 	// 职业随 PlayerState 复制，到达时间不定，所以每帧比对一次
 	const UIVStudentRoleData& RoleData = GetRoleData();
@@ -95,6 +107,31 @@ void AIVStudentCharacter::PossessedBy(AController* NewController)
 	{
 		Abilities->SetAbilities({ AbilityClass });
 	}
+}
+
+void AIVStudentCharacter::TickCollapse()
+{
+	const float Time = GetCollapseTime();
+	if (Time < 0.f)
+	{
+		return;
+	}
+	// 时间和 moves.py 的 Collapse 对准；中途才看到的人（Time 一下跳很多）不用补播
+	const auto Passed = [&](float Seconds) { return SeenCollapse < Seconds && Time >= Seconds && Time < Seconds + 0.4f; };
+	if (Passed(1.5f))
+	{
+		IVFeedback::PlayAt(*this, TEXT("Swing"), 1200.f, 0.5f);
+	}
+	if (Passed(1.92f))
+	{
+		IVFeedback::PlayAt(*this, TEXT("Cart"), 1500.f, 0.6f);
+		Effects->PlayThud(GetActorLocation() + GetActorForwardVector() * 38.0 - FVector(0.0, 0.0, 142.0));
+	}
+	if (Passed(2.6f))
+	{
+		IVFeedback::PlayAt(*this, TEXT("Seat"), 1500.f, 0.6f);
+	}
+	SeenCollapse = Time;
 }
 
 bool AIVStudentCharacter::CanAct() const
@@ -158,7 +195,15 @@ void AIVStudentCharacter::OnInteractCompleted(const TArray<AIVCharacterBase*>& P
 {
 	if (AIVTeacherCharacter* Teacher = Cast<AIVTeacherCharacter>(Participants[0]))
 	{
-		Teacher->PickUp(*this);
+		AIVGameMode* GameMode = GetWorld()->GetAuthGameMode<AIVGameMode>();
+		if (GameMode && GameMode->IsLastStudent(*this))
+		{
+			GameMode->StartFinisher(*Teacher, *this);
+		}
+		else
+		{
+			Teacher->PickUp(*this);
+		}
 	}
 	else
 	{
@@ -267,7 +312,11 @@ void AIVStudentCharacter::HandleStateChangedOnServer(EIVStudentState OldState, E
 	{
 		Status->SetInvulnerableFor(Config.RescueInvulnerableSeconds);
 	}
-	if (IV::IsFinalState(NewState))
+	if (NewState == EIVStudentState::Eliminated && OldState == EIVStudentState::Detained)
+	{
+		CollapseServerTime = GetServerTime();	// 留在椅子旁边，直到对局结束
+	}
+	else if (IV::IsFinalState(NewState) && !IsInFinisher())
 	{
 		SetActorHiddenInGame(true);	// 观战由本人的 PlayerController 切换镜头
 	}

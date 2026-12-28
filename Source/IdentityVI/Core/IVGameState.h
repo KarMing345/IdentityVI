@@ -5,9 +5,27 @@
 #include "GameFramework/GameState.h"
 #include "IVGameState.generated.h"
 
+class AIVStudentCharacter;
+class AIVTeacherCharacter;
 class UIVMatchConfig;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FIVGameStateChanged);
+
+/** 斩杀：老师和最后一名学生站在哪里、什么时候开始。动作、镜头和音效由每台电脑按同一个时钟自己播。 */
+USTRUCT()
+struct FIVFinisher
+{
+	GENERATED_BODY()
+
+	UPROPERTY() TObjectPtr<AIVTeacherCharacter> Teacher;
+	UPROPERTY() TObjectPtr<AIVStudentCharacter> Student;
+	/** 两人胶囊体的中心。 */
+	UPROPERTY() FVector TeacherPlace = FVector::ZeroVector;
+	UPROPERTY() FVector StudentPlace = FVector::ZeroVector;
+	/** 学生脚下的地面高度。 */
+	UPROPERTY() float Floor = 0.f;
+	UPROPERTY() double StartServerTime = 0.0;
+};
 
 /** 所有人都能看到的对局信息。UI 从这里读，不要从 GameMode 读。 */
 UCLASS()
@@ -33,6 +51,12 @@ public:
 	/** 开场镜头已经播了几秒；还没开始时是负数。每个角色播多久见 AIVCharacterBase::GetIntroSeconds。 */
 	float GetIntroTime() const { return IntroStartServerTime > 0.0 ? static_cast<float>(GetServerWorldTimeSeconds() - IntroStartServerTime) : -1.f; }
 
+	/** 没有队友能行动时，最后倒地的学生：老师不能再抱起，只能斩杀。 */
+	AIVStudentCharacter* GetLastStudent() const { return LastStudent; }
+	const FIVFinisher& GetFinisher() const { return Finisher; }
+	/** 斩杀播了几秒；还没开始时是负数。播完以后继续增加。 */
+	float GetFinisherTime() const { return Finisher.StartServerTime > 0.0 ? static_cast<float>(GetServerWorldTimeSeconds() - Finisher.StartServerTime) : -1.f; }
+
 	/** 放学铃期间老师加速。 */
 	bool IsBellRinging() const { return GetServerWorldTimeSeconds() < BellEndServerTime; }
 
@@ -43,6 +67,8 @@ public:
 	void SetMatchConfig(const UIVMatchConfig* InConfig) { MatchConfig = InConfig; }
 	void SetPhase(EIVMatchPhase InPhase);
 	void StartIntro() { IntroStartServerTime = GetServerWorldTimeSeconds(); }
+	void SetLastStudent(AIVStudentCharacter* Student) { LastStudent = Student; }
+	void StartFinisher(const FIVFinisher& InFinisher) { Finisher = InFinisher; }
 	void SetMatchEndTime(double InEndServerTime) { MatchEndServerTime = InEndServerTime; }
 	void SetBellEndTime(double InEndServerTime) { BellEndServerTime = InEndServerTime; }
 	void AddCompletedTerminal();
@@ -61,4 +87,6 @@ private:
 	UPROPERTY(Replicated) double MatchEndServerTime = 0.0;
 	UPROPERTY(Replicated) double IntroStartServerTime = 0.0;
 	UPROPERTY(Replicated) double BellEndServerTime = 0.0;
+	UPROPERTY(Replicated) TObjectPtr<AIVStudentCharacter> LastStudent;
+	UPROPERTY(Replicated) FIVFinisher Finisher;
 };

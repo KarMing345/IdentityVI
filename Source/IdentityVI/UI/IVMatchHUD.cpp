@@ -78,7 +78,7 @@ namespace
 		const TCHAR* Key = TEXT("E");
 	};
 
-	FPrompt DescribeTarget(const AActor& Target, bool bTeacher)
+	FPrompt DescribeTarget(const AActor& Target, bool bTeacher, bool bLastStudent)
 	{
 		if (Target.IsA<AIVComputerTerminal>())
 		{
@@ -107,7 +107,7 @@ namespace
 		}
 		if (const AIVStudentCharacter* Student = Cast<AIVStudentCharacter>(&Target))
 		{
-			return bTeacher ? FPrompt{ TEXT("IconGrab"), TEXT("Pick up the student"), false }
+			return bTeacher ? bLastStudent ? FPrompt{ TEXT("IconRuler"), TEXT("Final lesson"), false } : FPrompt{ TEXT("IconGrab"), TEXT("Pick up the student"), false }
 				: Student->GetStatus()->GetState() == EIVStudentState::Downed ? FPrompt{ TEXT("IconHelp"), TEXT("Help them up") } : FPrompt{ TEXT("IconHeart"), TEXT("Heal your teammate") };
 		}
 		return { TEXT("IconQuestion"), TEXT("Interact") };
@@ -192,6 +192,13 @@ void AIVMatchHUD::DrawHUD()
 	const bool bSpectating = !bTeacher && IV::IsFinalState(Own->GetStudentState());
 	if (DrawIntro(*Match, *Own, Character))
 	{
+		return;
+	}
+	if (DrawFinisher(*Match) || DrawCollapse(Student))
+	{
+		HighlightTarget(nullptr);
+		UpdateChairs(nullptr);
+		UpdateComputers(nullptr, false);
 		return;
 	}
 
@@ -346,6 +353,13 @@ void AIVMatchHUD::DetectEvents(const AIVGameState& Match, const AIVPlayerState& 
 		}
 	}
 
+	if (Match.GetLastStudent() && !bSeenLastStand)
+	{
+		bSeenLastStand = true;
+		const bool bSelf = PlayerOwner->GetPawn() == Match.GetLastStudent();
+		AddToast(bTeacher ? TEXT("That was the last student. Give the final lesson!") : bSelf ? TEXT("Nobody is left to help you") : TEXT("Only one student is left, and down"), bTeacher ? TEXT("IconRuler") : TEXT("IconDown"), bTeacher ? Lamp : Coral, true);
+	}
+
 	if (Own.GetStats().Hits > SeenHits)
 	{
 		AddToast(TEXT("Hit!"), TEXT("IconRuler"), Lamp);
@@ -421,7 +435,7 @@ void AIVMatchHUD::UpdateChairs(const AIVTeacherCharacter* Teacher)
 	{
 		for (AIVDetentionChair* Chair : TActorRange<AIVDetentionChair>(GetWorld()))
 		{
-			if (!Chair->GetOccupant())
+			if (Chair->IsFree())
 			{
 				Free.Add(Chair);
 			}
@@ -597,6 +611,78 @@ bool AIVMatchHUD::DrawIntro(const AIVGameState& Match, const AIVPlayerState& Own
 		Label(TEXT("No running!"), FLeft + FKeyWidth + 10.f, Y + 152.f, 12.f, Cream, 0.f, false);
 	}
 	Opacity = 1.f;
+	return true;
+}
+
+void AIVMatchHUD::DrawBars(float Alpha)
+{
+	const float Height = 90.f * FMath::Clamp(Alpha, 0.f, 1.f);
+	Block(-10.f, -10.f, ViewWidth + 20.f, 10.f + Height, FLinearColor::Black);
+	Block(-10.f, 1080.f - Height, ViewWidth + 20.f, 10.f + Height, FLinearColor::Black);
+}
+
+bool AIVMatchHUD::DrawFinisher(const AIVGameState& Match)
+{
+	const float Time = Match.GetFinisherTime();
+	if (Time < 0.f)
+	{
+		return false;
+	}
+	// 秒数和 Tools/Art/moves.py 的动作对准
+	constexpr float HandHit = 4.15f;
+	constexpr float HeadHit = 5.55f;
+	struct FCue { float Seconds; const TCHAR* Sound; float Volume; };
+	for (const FCue& Cue : { FCue{ 0.3f, TEXT("Heartbeat"), 1.f }, FCue{ 1.05f, TEXT("Perfect"), 0.35f }, FCue{ 1.68f, TEXT("Swing"), 0.7f }, FCue{ 2.8f, TEXT("Heartbeat"), 1.f }, FCue{ 3.5f, TEXT("Heartbeat"), 1.f },
+		FCue{ 4.03f, TEXT("Swing"), 1.f }, FCue{ HandHit, TEXT("Hit"), 0.9f }, FCue{ 4.72f, TEXT("Swing"), 0.8f }, FCue{ 5.05f, TEXT("Swing"), 0.8f }, FCue{ 5.4f, TEXT("Swing"), 1.f }, FCue{ HeadHit, TEXT("Hit"), 1.2f }, FCue{ 6.48f, TEXT("Cart"), 0.6f } })
+	{
+		if (SeenFinisher < Cue.Seconds && Time >= Cue.Seconds)
+		{
+			IVFeedback::Play2D(this, Cue.Sound, Cue.Volume);
+		}
+	}
+	SeenFinisher = Time;
+
+	// 眼镜反光
+	const float Glint = 1.f - FMath::Abs(Time - 1.2f) / 0.22f;
+	const AIVTeacherCharacter* Teacher = Match.GetFinisher().Teacher;
+	FVector2D At;
+	if (Glint > 0.f && Teacher)
+	{
+		const FTransform Bone = Teacher->GetMesh()->GetSocketTransform(TEXT("head"));
+		const FVector Glasses = Bone.GetLocation() + Bone.GetUnitAxis(EAxis::X) * 20.0 + Teacher->GetActorForwardVector() * 27.0 - Teacher->GetActorRightVector() * 9.0;
+		if (PlayerOwner->ProjectWorldLocationToScreen(Glasses, At))
+		{
+			const float X = static_cast<float>(At.X) / Scale;
+			const float Y = static_cast<float>(At.Y) / Scale;
+			const FLinearColor Shine(1.f, 1.f, 1.f, Glint);
+			Picture(TEXT("Glow"), X - 90.f, Y - 90.f, 180.f, 180.f, Fade(Shine, 0.7f));
+			Block(X - 150.f * Glint, Y - 1.5f, 300.f * Glint, 3.f, Shine);
+			Block(X - 1.5f, Y - 70.f * Glint, 3.f, 140.f * Glint, Shine);
+		}
+	}
+	for (const float Hit : { HandHit, HeadHit })
+	{
+		const float Age = Time - Hit;
+		if (Age >= 0.f && Age < 0.16f)
+		{
+			Block(-10.f, -10.f, ViewWidth + 20.f, 1100.f, FLinearColor(1.f, 0.95f, 0.85f, (Hit == HeadHit ? 0.75f : 0.45f) * (1.f - Age / 0.16f)));
+		}
+	}
+	DrawBars(Time / 0.3f);
+	return true;
+}
+
+bool AIVMatchHUD::DrawCollapse(const AIVStudentCharacter* Student)
+{
+	const float Time = Student ? Student->GetCollapseTime() : -1.f;
+	const float Seconds = UIVMatchConfig::Get(this).ChairCollapseSeconds;
+	if (Time < 0.f || Time >= Seconds)
+	{
+		return false;
+	}
+	DrawBars(FMath::Min(Time / 0.3f, 1.f));
+	const float Cover = FMath::Clamp((Time - Seconds + 0.5f) / 0.45f, 0.f, 1.f);
+	Block(-10.f, -10.f, ViewWidth + 20.f, 1100.f, FLinearColor(0.f, 0.f, 0.f, Cover));
 	return true;
 }
 
@@ -1020,7 +1106,8 @@ void AIVMatchHUD::DrawInteraction(const AIVCharacterBase& Character, const AIVPl
 	{
 		return;
 	}
-	FPrompt Prompt = DescribeTarget(*Target->GetOwner(), Character.IsA<AIVTeacherCharacter>());
+	const bool bTeacher = Character.IsA<AIVTeacherCharacter>();
+	FPrompt Prompt = DescribeTarget(*Target->GetOwner(), bTeacher, GetWorld()->GetGameState<AIVGameState>()->GetLastStudent() == Target->GetOwner());
 	// 按一次的动作开始以后，按键就没用了，不再显示按键
 	const bool bShowKey = Prompt.bHold || !Active;
 	if (Active && Target->GetOwner()->IsA<AIVComputerTerminal>())
@@ -1030,7 +1117,8 @@ void AIVMatchHUD::DrawInteraction(const AIVCharacterBase& Character, const AIVPl
 	const float Center = ViewWidth * 0.5f;
 	constexpr float Y = 880.f;
 	const float Progress = Target->GetProgress();
-	const bool bBar = Active || Progress > 0.f;
+	// 倒地学生的恢复进度是学生的事，老师按一下就抱起来
+	const bool bBar = Active || (Progress > 0.f && !(bTeacher && Target->GetOwner()->IsA<AIVStudentCharacter>()));
 	const FString Percent = FString::Printf(TEXT("%d%%"), FMath::RoundToInt32(Progress * 100.f));
 	const float ActionWidth = TextWidth(Prompt.Text, 17.f);
 	const float HoldWidth = TextWidth(Prompt.bHold ? TEXT("HOLD") : TEXT("PRESS"), 10.f);

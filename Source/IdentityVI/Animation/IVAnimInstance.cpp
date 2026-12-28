@@ -184,23 +184,42 @@ void UIVAnimInstance::NativeInitializeAnimation()
 	// 换职业模型时会重新初始化；先读好，对局中就不会卡顿
 	if (Cast<AIVTeacherCharacter>(TryGetPawnOwner()))
 	{
-		for (const TCHAR* Name : { TEXT("Teacher_Idle"), TEXT("Teacher_Walk"), TEXT("Teacher_Run"), TEXT("Attack"), TEXT("Charge"), TEXT("RollCall"), TEXT("NoRunning"), TEXT("Grab"), TEXT("Carry"), TEXT("Stunned"), TEXT("Push"), TEXT("Kick"), TEXT("Place"), TEXT("ClimbOver"), TEXT("Teacher_Wipe"), TEXT("Teacher_Look"), TEXT("Teacher_Intro") })
+		for (const TCHAR* Name : { TEXT("Teacher_Idle"), TEXT("Teacher_Walk"), TEXT("Teacher_Run"), TEXT("Attack"), TEXT("Charge"), TEXT("RollCall"), TEXT("NoRunning"), TEXT("Grab"), TEXT("Carry"), TEXT("Stunned"), TEXT("Push"), TEXT("Kick"), TEXT("Place"), TEXT("ClimbOver"), TEXT("Teacher_Wipe"), TEXT("Teacher_Look"), TEXT("Teacher_Intro"), TEXT("Teacher_Finisher") })
 		{
 			Find(Name);
 		}
 	}
 	else if (Cast<AIVStudentCharacter>(TryGetPawnOwner()))
 	{
-		for (const TCHAR* Name : { TEXT("Idle"), TEXT("Walk"), TEXT("Sneak"), TEXT("SneakWalk"), TEXT("Hack"), TEXT("Help"), TEXT("Keypad"), TEXT("Push"), TEXT("ClimbOver"), TEXT("PushOver"), TEXT("Hit"), TEXT("Down"), TEXT("Crawl"), TEXT("Carried"), TEXT("Detained"), TEXT("Hurt_Idle"), TEXT("Hurt_Run"), TEXT("Hurt_Walk"), TEXT("Fall"), TEXT("GetUp"), TEXT("Freed"), TEXT("Cheer"), TEXT("Look"), TEXT("Intro") })
+		for (const TCHAR* Name : { TEXT("Idle"), TEXT("Walk"), TEXT("Sneak"), TEXT("SneakWalk"), TEXT("Hack"), TEXT("Help"), TEXT("Keypad"), TEXT("Push"), TEXT("ClimbOver"), TEXT("PushOver"), TEXT("Hit"), TEXT("Down"), TEXT("Crawl"), TEXT("Carried"), TEXT("Detained"), TEXT("Hurt_Idle"), TEXT("Hurt_Run"), TEXT("Hurt_Walk"), TEXT("Fall"), TEXT("GetUp"), TEXT("Freed"), TEXT("Cheer"), TEXT("Look"), TEXT("Intro"), TEXT("Finisher"), TEXT("Collapse") })
 		{
 			Find(Name);
 		}
 	}
 }
 
+float UIVAnimInstance::GetSceneTime(const AIVCharacterBase& Character) const
+{
+	const FString Name = BaseName.ToString();
+	const AIVGameState* Match = GetWorld()->GetGameState<AIVGameState>();
+	if (Name == TEXT("Collapse"))
+	{
+		return CastChecked<AIVStudentCharacter>(&Character)->GetCollapseTime();
+	}
+	return !Match ? -1.f : Name.EndsWith(TEXT("Intro")) ? Match->GetIntroTime() : Name.EndsWith(TEXT("Finisher")) ? Match->GetFinisherTime() : -1.f;
+}
+
 FName UIVAnimInstance::ChooseBase(const AIVCharacterBase& Character, float Speed) const
 {
 	const bool bMoving = Speed > MovingSpeed;
+	if (Character.IsInFinisher())
+	{
+		return Character.IsA<AIVTeacherCharacter>() ? TEXT("Teacher_Finisher") : TEXT("Finisher");
+	}
+	if (const AIVStudentCharacter* Fallen = Cast<AIVStudentCharacter>(&Character); Fallen && Fallen->GetCollapseTime() >= 0.f)
+	{
+		return TEXT("Collapse");
+	}
 	if (!bMoving && Character.IsInIntro())
 	{
 		return Character.IsA<AIVTeacherCharacter>() ? TEXT("Teacher_Intro") : TEXT("Intro");
@@ -285,10 +304,13 @@ void UIVAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 			Layer.Sequence = Sequence;
 			Layer.Weight = Base.Num() == 1 ? 1.f : 0.f;
 			// 同一画面里的几个人不要整齐划一
-			Layer.Time = Wanted.ToString().EndsWith(TEXT("Intro")) ? FMath::Fmod(GetWorld()->GetGameState<AIVGameState>()->GetIntroTime(), Sequence->GetPlayLength())	// 和镜头对准
-				: BaseName.IsNone() ? FMath::Frac(GetUniqueID() * 0.37f) * Sequence->GetPlayLength() : Phase * Sequence->GetPlayLength();
+			Layer.Time = BaseName.IsNone() ? FMath::Frac(GetUniqueID() * 0.37f) * Sequence->GetPlayLength() : Phase * Sequence->GetPlayLength();
 		}
 		BaseName = Wanted;
+		if (Base.Num() && GetSceneTime(*Character) >= 0.f)
+		{
+			Base.Last().bLoop = false;	// 播完停在最后的姿势
+		}
 		static const bool bTesting = FParse::Param(FCommandLine::Get(), TEXT("IVSmoke"));
 		UE_CLOG(bTesting, LogIV, Display, TEXT("MOVE %s %s%s"), *Character->GetName(), *Wanted.ToString(), Find(Wanted) ? TEXT("") : TEXT(" MISSING"));
 	}
@@ -297,6 +319,10 @@ void UIVAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	{
 		Advance(Layer, DeltaSeconds * GetPlayRate(Layer.Sequence->GetName(), Speed, Scale));
 		Layer.Weight = FMath::Min(1.f, Layer.Weight + DeltaSeconds / BaseBlendSeconds);
+	}
+	if (const float SceneTime = GetSceneTime(*Character); SceneTime >= 0.f && Base.Num())
+	{
+		Base.Last().Time = FMath::Min(SceneTime, Base.Last().Sequence->GetPlayLength());	// 和镜头对准
 	}
 	const int32 Top = Base.FindLastByPredicate([](const FIVAnimLayer& Layer) { return Layer.Weight >= 1.f; });
 	if (Top > 0)

@@ -39,7 +39,7 @@ bool UIVStudentStatusComponent::IsTransitionAllowed(EIVStudentState From, EIVStu
 	case Healthy:  return To == Warned || To == Escaped;
 	case Warned:   return To == Healthy || To == Downed || To == Escaped;
 	case Downed:   return To == Warned || To == Carried;
-	case Carried:  return To == Warned || To == Detained;
+	case Carried:  return To == Warned || To == Detained || To == Downed;	// 最后的队友走了：放回地上
 	case Detained: return To == Warned;
 	default:       return false;
 	}
@@ -61,6 +61,7 @@ bool UIVStudentStatusComponent::TrySetState(EIVStudentState NewState)
 	Timers.ClearTimer(StateTimer);
 	if (NewState == EIVStudentState::Downed)
 	{
+		DownedTime = GetWorld()->GetTimeSeconds();
 		Timers.SetTimer(StateTimer, this, &UIVStudentStatusComponent::HandleTimeout, Config.DownedSeconds, false);
 	}
 	else if (NewState == EIVStudentState::Carried)

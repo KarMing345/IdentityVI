@@ -66,6 +66,8 @@ public:
 	virtual float GetIntroSeconds() const PURE_VIRTUAL(AIVCharacterBase::GetIntroSeconds, return 0.f;);
 	/** 正在播开场镜头。每台电脑按同一个时钟各自算，不用同步。 */
 	bool IsInIntro() const;
+	/** 是斩杀镜头里的两个人之一；播完以后也算，直到离开这张地图。 */
+	bool IsInFinisher() const;
 	virtual void CalcCamera(float DeltaTime, struct FMinimalViewInfo& OutResult) override;
 
 	/** 现在能否交互、攻击、放技能。倍率为 0（硬直 / 眩晕）时不能。 */
@@ -148,6 +150,7 @@ private:
 	bool IsSpeedModifierActive() const;
 	UFUNCTION(NetMulticast, Reliable) void MulticastManeuver(const FIVManeuver& InManeuver);
 	void TickManeuver(float DeltaSeconds);
+	void TickFinisher(float DeltaSeconds);
 
 	void Move(const FInputActionValue& Value);
 	void Look(const FInputActionValue& Value);

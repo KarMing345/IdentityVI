@@ -43,6 +43,11 @@ public:
 	bool IsPasswordDigitCorrect(int32 Index, int32 Digit) const;
 	int32 GetPasswordLength() const { return Password.Num(); }
 
+	/** 没有人能救的最后一名学生。 */
+	bool IsLastStudent(const AIVStudentCharacter& Student) const;
+	/** 老师对最后一名学生按下 E：播斩杀，然后结算。 */
+	void StartFinisher(AIVTeacherCharacter& Teacher, AIVStudentCharacter& Student);
+
 	void RevealToTeacher(const FVector& Location, float Seconds, EIVRevealReason Reason, AIVStudentCharacter* Who = nullptr) const;
 	AIVTeacherCharacter* GetTeacher() const;
 
@@ -68,7 +73,11 @@ private:
 	void BeginDecoding();
 	void HandleTimeUp();
 	void CheckEndConditions(const APlayerState* Leaving = nullptr);
-	void EliminateRemainingStudents();
+	/** 没有人能行动了，但还有人倒地：留下最后倒地的那名给老师斩杀，其他人淘汰。返回 false = 没有这样的人。 */
+	bool BeginLastStand(const APlayerState* Leaving);
+	void BeginClosing();
+	void CompleteFinisher();
+	void EliminateRemainingStudents(const AIVStudentCharacter* Except = nullptr);
 	void FinishMatch(EIVMatchResult Result);
 	void UpdateVents();
 	void ReturnToLobby();

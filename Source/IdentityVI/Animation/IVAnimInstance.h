@@ -45,6 +45,8 @@ protected:
 private:
 	FName ChooseBase(const AIVCharacterBase& Character, float Speed) const;
 	UAnimSequence* Find(FName Name);
+	/** 跟着镜头走的动作（开场、斩杀、椅子淘汰）现在播到第几秒；其他动作返回负数。 */
+	float GetSceneTime(const AIVCharacterBase& Character) const;
 	void UpdateLean(const AIVCharacterBase& Character, float Speed, float DeltaSeconds);
 	void UpdateExtras(const AIVCharacterBase& Character, float Speed, float DeltaSeconds);
 

@@ -4,6 +4,8 @@
 #include "Camera/CameraComponent.h"
 #include "Characters/IVEffectsComponent.h"
 #include "Characters/IVMovementComponent.h"
+#include "Characters/IVStudentCharacter.h"
+#include "Characters/IVTeacherCharacter.h"
 #include "Components/IVAbilityComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/IVInteractionComponent.h"
@@ -66,6 +68,7 @@ void AIVCharacterBase::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	RecalculateSpeed();	// 只写两个数字；每帧算可以省去为每种状态改变单独通知
 	TickManeuver(DeltaSeconds);
+	TickFinisher(DeltaSeconds);
 	TickAim();
 	if (GetWorld()->GetTimeSeconds() < EarlyPressUntil && Interaction->TryStartTap(EarlyPressKey))
 	{
@@ -105,6 +108,40 @@ void AIVCharacterBase::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 	const double Back = FMath::SmoothStep(0.86f, 1.f, Alpha);
 	OutResult.Location = FMath::Lerp(Place, OutResult.Location, Back);
 	OutResult.Rotation = FMath::Lerp(Orbit, Orbit + (OutResult.Rotation - Orbit).GetNormalized(), Back);
+}
+
+// ---------------------------------------------------------------- 斩杀
+
+bool AIVCharacterBase::IsInFinisher() const
+{
+	const AIVGameState* Match = GetWorld()->GetGameState<AIVGameState>();
+	return Match && Match->GetFinisherTime() >= 0.f && (Match->GetFinisher().Student == this || Match->GetFinisher().Teacher == this);
+}
+
+void AIVCharacterBase::TickFinisher(float DeltaSeconds)
+{
+	if (!IsInFinisher())
+	{
+		return;
+	}
+	// 每台电脑都把两个人放到同样的位置，动作和镜头才对得上
+	const FIVFinisher& Finisher = GetWorld()->GetGameState<AIVGameState>()->GetFinisher();
+	const bool bTeacher = Finisher.Teacher == this;
+	if (GetCharacterMovement()->MovementMode != MOVE_None)
+	{
+		CancelManeuver();
+		CancelAim();
+		IVFeedback::StopAction(*this);
+		GetCharacterMovement()->StopMovementImmediately();
+		GetCharacterMovement()->DisableMovement();
+	}
+	GetCharacterMovement()->bIgnoreClientMovementErrorChecksAndCorrection = true;
+	const FVector& Place = bTeacher ? Finisher.TeacherPlace : Finisher.StudentPlace;
+	const FVector& Other = bTeacher ? Finisher.StudentPlace : Finisher.TeacherPlace;
+	const FRotator Facing(0.0, (Other - Place).Rotation().Yaw, 0.0);
+	const float Time = GetWorld()->GetGameState<AIVGameState>()->GetFinisherTime();
+	const double Pull = Time > 0.28f ? 1.0 : 1.0 - FMath::Exp(-18.0 * DeltaSeconds);
+	SetActorLocationAndRotation(FMath::Lerp(GetActorLocation(), Place, Pull), FQuat::Slerp(GetActorQuat(), Facing.Quaternion(), Pull), false, nullptr, ETeleportType::TeleportPhysics);
 }
 
 // ---------------------------------------------------------------- 翻越和推架子
@@ -273,7 +310,7 @@ void AIVCharacterBase::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
 
 void AIVCharacterBase::Move(const FInputActionValue& Value)
 {
-	if (IsInIntro())
+	if (IsInIntro() || IsInFinisher())
 	{
 		return;	// 定身时推方向键仍会原地转身
 	}
@@ -418,7 +455,7 @@ void AIVCharacterBase::PlayAbilityVisuals(uint8 Slot, AIVStudentCharacter* Targe
 
 bool AIVCharacterBase::CanAct() const
 {
-	return !IsManeuvering() && !(IsSpeedModifierActive() && (SpeedModifier.Multiplier <= 0.f || SpeedModifier.Reason == EIVSpeedReason::Recover));
+	return !IsManeuvering() && !IsInFinisher() && !(IsSpeedModifierActive() && (SpeedModifier.Multiplier <= 0.f || SpeedModifier.Reason == EIVSpeedReason::Recover));
 }
 
 void AIVCharacterBase::ApplySpeedModifier(float Multiplier, float Seconds, EIVSpeedReason Reason)

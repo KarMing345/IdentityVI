@@ -1,5 +1,5 @@
 """
-The four libraries the host can choose from (IVMaps.h), in metres; x right, y down, like the minimap. Drawn first in Figma.
+Four of the five libraries the host can choose from (IVMaps.h; the first one, L_Library, is in layout.py), in metres; x right, y down, like the minimap. Drawn first in Figma.
 A line is a wall or a row of tall shelves with gaps in it: D doorway, B book cart to push over, W window to climb through.
 python plans.py [abcd] checks them: everything reachable, distances, room for six computers. props.py models the walls, build_maps.py builds the maps.
 """

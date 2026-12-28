@@ -35,6 +35,8 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "IV") UIVStudentStatusComponent* GetStatus() const { return Status; }
 	UIVNoiseComponent* GetNoise() const { return Noise; }
+	/** 在椅子上被淘汰：晕倒滑下来，一直趴在那里。返回已经几秒，没有则为负数。所有客户端都知道。 */
+	float GetCollapseTime() const { return CollapseServerTime > 0.0 ? static_cast<float>(GetServerTime() - CollapseServerTime) : -1.f; }
 	UIVCalibrationComponent* GetCalibration() const { return Calibration; }
 	UIVInteractableComponent* GetHealTarget() const { return Interactable; }
 
@@ -73,11 +75,14 @@ private:
 	void HandleStateChangedOnServer(EIVStudentState OldState, EIVStudentState NewState);
 	void PlayStateVisuals(EIVStudentState OldState, EIVStudentState NewState);
 	void TickSelfRecovery();
+	void TickCollapse();
 
 	UPROPERTY(Replicated) TObjectPtr<AActor> BlockedVault;
 	UPROPERTY(Replicated) double VaultBlockedUntil = 0.0;
 	TWeakObjectPtr<AActor> LastVault;
 	int32 VaultRepeatCount = 0;
+	UPROPERTY(Replicated) double CollapseServerTime = 0.0;
+	float SeenCollapse = 0.f;
 	FTimerHandle RecoveryTimer;
 	/** 目前穿的是哪个职业的模型。 */
 	EIVStudentRole ShownRole = EIVStudentRole::None;

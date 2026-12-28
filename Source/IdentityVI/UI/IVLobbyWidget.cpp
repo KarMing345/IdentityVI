@@ -230,7 +230,7 @@ void UIVLobbyWidget::BuildActions(bool bHost)
 void UIVLobbyWidget::BuildMapPicker(UOverlay& Page)
 {
 	UWidgetTree& Tree = *WidgetTree;
-	MapPicker = IVUI::AddModal(Tree, Page, TEXT("Choose the map"), 1500.f, [&](UVerticalBox& Box)
+	MapPicker = IVUI::AddModal(Tree, Page, TEXT("Choose the map"), 1800.f, [&](UVerticalBox& Box)
 	{
 		UHorizontalBox* Row = IVUI::AddRow(Tree, Box, 0.f);
 		for (int32 Index = 0; Index < IVMaps::Num; ++Index)
@@ -243,7 +243,7 @@ void UIVLobbyWidget::BuildMapPicker(UOverlay& Page)
 			IVUI::SetSpacing(*Card, FMargin(Index ? 8.f : 0.f, 0.f, Index < IVMaps::Num - 1 ? 8.f : 0.f, 0.f), true);
 			UVerticalBox* Column = Tree.ConstructWidget<UVerticalBox>();
 			Card->AddChild(Column);
-			UImage* Photo = IVUI::AddImage(Tree, *Column, Map.Picture, FVector2D(312.f, 195.f));
+			UImage* Photo = IVUI::AddImage(Tree, *Column, Map.Picture, FVector2D(288.f, 180.f));
 			IVUI::SetSpacing(*Photo, FMargin(0.f, 0.f, 0.f, 12.f));
 			IVUI::AddText(Tree, *Column, Map.Name, 18, IVUI::TextColor, 6.f, true);
 			UTextBlock* Detail = IVUI::AddText(Tree, *Column, Map.Detail, 12, IVUI::Muted, 14.f);

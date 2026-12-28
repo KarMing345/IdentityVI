@@ -76,6 +76,7 @@ void UIVSmokeTest::Tick(float DeltaTime)
 		return;
 	}
 	TickCloseUp();
+	TickScenes(*Match);
 	CheckFacing();
 	bMechanics = FParse::Param(FCommandLine::Get(), TEXT("IVMechanics"));
 	if (!bConfigApplied)
@@ -265,7 +266,7 @@ void UIVSmokeTest::TickServer(AIVGameState& Match)
 			StepStartTime = Now;
 			Steps[0].Enter();
 		}
-		else if (Now > 120.0)
+		else if (Now > 260.0)	// 四个进程一起启动，内存不够时很慢
 		{
 			Finish(TEXT("players did not join in time"));
 		}
@@ -1258,10 +1259,43 @@ void UIVSmokeTest::Shot(const FString& Name) const
 	}
 }
 
+void UIVSmokeTest::TickScenes(const AIVGameState& Match)
+{
+	const float Finisher = Match.GetFinisherTime();
+	if (Finisher > 3.f && !bSceneChecked)
+	{
+		bSceneChecked = true;
+		const FIVFinisher& Scene = Match.GetFinisher();
+		const double Gap = Scene.Teacher && Scene.Student ? FVector::Dist2D(Scene.Teacher->GetActorLocation(), Scene.Student->GetActorLocation()) : 0.0;
+		Expect(FMath::IsNearlyEqual(Gap, 105.0, 3.0), FString::Printf(TEXT("finisher: teacher and student are in place on this machine (%.0f cm)"), Gap));
+	}
+	float Collapse = -1.f;
+	for (const AIVStudentCharacter* Student : TActorRange<AIVStudentCharacter>(GetWorld()))
+	{
+		Collapse = FMath::Max(Collapse, Student->IsLocallyControlled() ? Student->GetCollapseTime() : -1.f);
+	}
+	const bool bFinisher = Finisher >= 0.f && Finisher < 7.4f;
+	// 截图会卡住一下，所以只拍关键的几刻，中间留时间让画面跑顺
+	const float SceneTime = bFinisher ? Finisher : Collapse;
+	bool bShoot = false;
+	for (const float Moment : { 0.6f, 1.2f, 1.75f, 2.12f, 2.9f, 3.6f, 4.19f, 4.75f, 5.1f, 5.61f, 6.05f, 6.6f, 7.2f })
+	{
+		bShoot |= LastSceneTime < Moment && SceneTime >= Moment;
+	}
+	LastSceneTime = SceneTime;
+	if (bShoot)
+	{
+		Shot(FString::Printf(TEXT("scene_%s_%03d"), bFinisher ? TEXT("finisher") : TEXT("collapse"), FMath::RoundToInt32((bFinisher ? Finisher : Collapse) * 100.f)));
+	}
+}
+
 void UIVSmokeTest::BuildTeacherWinSteps()
 {
+	// 主机有画面，让他当坐椅子的那个，才拍得到本人的镜头
+	Students.StableSort([](const AIVStudentCharacter& Left, const AIVStudentCharacter& Right) { return Left.IsLocallyControlled() && !Right.IsLocallyControlled(); });
 	AIVStudentCharacter* A = Students[0];
 	AIVStudentCharacter* B = Students[1];
+	AIVStudentCharacter* C = Students.IsValidIndex(2) ? Students[2].Get() : nullptr;
 	const AIVGameState* Match = GetWorld()->GetGameState<AIVGameState>();
 	TActorIterator<AIVBookCart> CartIt(GetWorld());
 	AIVBookCart* Cart = CartIt ? *CartIt : nullptr;
@@ -1294,12 +1328,41 @@ void UIVSmokeTest::BuildTeacherWinSteps()
 	Steps.Add({ TEXT("teacher seats first student"),
 		[=, this] { PlaceNear(Teacher, Chair->GetActorLocation(), 130.0); },
 		[=] { return StateOf(A) == EIVStudentState::Detained; } });
-	Steps.Add({ TEXT("last active student downed, match ends at once"),
+	if (FParse::Param(FCommandLine::Get(), TEXT("IVChairEnd")))
+	{
+		Steps.Add({ TEXT("only the seated student is left, the last scene is on the chair"),
+			[=] { B->GetStatus()->TrySetState(EIVStudentState::Escaped); },
+			[=] { return Match->GetPhase() == EIVMatchPhase::Closing && StateOf(A) == EIVStudentState::Eliminated && A->GetCollapseTime() > 3.f; } });
+		Steps.Add({ TEXT("then the result"), [] {},
+			[=] { return Match->GetPhase() == EIVMatchPhase::Finished && A->GetCollapseTime() > 4.4f && !A->IsHidden(); } });
+		return;
+	}
+	Steps.Add({ TEXT("out of time on the chair, the student faints and stays"),
+		[=] { A->GetStatus()->AdvanceDetention(1000.f); },
+		[=, this]
+		{
+			return StateOf(A) == EIVStudentState::Eliminated && A->GetCollapseTime() > 5.5f && !A->IsHidden() && !Chair->IsFree() && Chair->GetOccupant() == A
+				&& !Chair->CanInteract(*Teacher) && !Chair->CanInteract(*B) && Match->IsPlayPhase();
+		} });
+	if (C)
+	{
+		Steps.Add({ TEXT("another student is down"),
+			[=] { C->GetStatus()->TrySetState(EIVStudentState::Warned); C->GetStatus()->TrySetState(EIVStudentState::Downed); },
+			[=] { return StateOf(C) == EIVStudentState::Downed && Match->IsPlayPhase() && !Match->GetLastStudent(); } });
+	}
+	Steps.Add({ TEXT("last student downed, the match goes on until the teacher acts"),
 		[=, this] { PlaceNear(Teacher, B->GetActorLocation(), 120.0); },
 		[=]
 		{
-			return Match->GetPhase() == EIVMatchPhase::Finished && Match->GetResult() == EIVMatchResult::TeacherPerfect
-				&& StateOf(A) == EIVStudentState::Eliminated && StateOf(B) == EIVStudentState::Eliminated;
+			return Match->GetLastStudent() == B && Match->GetResult() == EIVMatchResult::None && (!C || StateOf(C) == EIVStudentState::Eliminated);
+		} });
+	Steps.Add({ TEXT("teacher presses E, the final lesson starts"), [] {},
+		[=, this] { return Match->GetPhase() == EIVMatchPhase::Closing && Match->GetFinisherTime() > 1.f && !Teacher->GetCarriedStudent() && !Teacher->CanAct() && !B->CanAct(); } });
+	Steps.Add({ TEXT("the match ends after the final lesson"), [] {},
+		[=]
+		{
+			return Match->GetPhase() == EIVMatchPhase::Finished && Match->GetResult() == EIVMatchResult::TeacherPerfect && Match->GetFinisherTime() > 7.f
+				&& StateOf(B) == EIVStudentState::Eliminated && !B->IsHidden();
 		} });
 }
 

@@ -2,6 +2,7 @@
 
 #include "Characters/IVStudentCharacter.h"
 #include "Characters/IVTeacherCharacter.h"
+#include "Components/IVInteractionComponent.h"
 #include "Components/IVStudentStatusComponent.h"
 #include "Core/IVGameState.h"
 #include "Core/IVMaps.h"
@@ -331,6 +332,17 @@ void AIVGameMode::CheckEndConditions(const APlayerState* Leaving)
 		return;
 	}
 
+	if (State->GetPhase() == EIVMatchPhase::Closing)
+	{
+		// 最后的镜头正在播；主角掉线就直接结算
+		const AIVStudentCharacter* Star = State->GetFinisher().Student;
+		if (Leaving && (!Star || Star->GetPlayerState() == Leaving))
+		{
+			FinishMatch(CalculateResult(State->GetEscapedCount()));
+		}
+		return;
+	}
+
 	int32 Remaining = 0;
 	int32 Active = 0;
 	for (const APlayerState* Player : State->PlayerArray)
@@ -345,13 +357,145 @@ void AIVGameMode::CheckEndConditions(const APlayerState* Leaving)
 
 	if (Active == 0)
 	{
-		// 没有人能救人了，不必空等
+		// 没有人能救人了
+		if (Remaining > 0 && BeginLastStand(Leaving))
+		{
+			return;
+		}
 		if (Remaining > 0)
 		{
+			// 剩下的人都在椅子上：看完他们晕倒才结算
 			EliminateRemainingStudents();
+			BeginClosing();
+			GetWorldTimerManager().SetTimer(PhaseTimer, FTimerDelegate::CreateWeakLambda(this, [this] { FinishMatch(CalculateResult(GetIVGameState()->GetEscapedCount())); }),
+				UIVMatchConfig::Get(this).ChairCollapseSeconds, false);
+			return;
 		}
 		FinishMatch(CalculateResult(State->GetEscapedCount()));
 	}
+}
+
+bool AIVGameMode::IsLastStudent(const AIVStudentCharacter& Student) const
+{
+	return GetIVGameState()->GetLastStudent() == &Student;
+}
+
+bool AIVGameMode::BeginLastStand(const APlayerState* Leaving)
+{
+	AIVGameState* State = GetIVGameState();
+	AIVStudentCharacter* Last = nullptr;
+	AIVStudentCharacter* Carried = nullptr;
+	for (AIVStudentCharacter* Student : TActorRange<AIVStudentCharacter>(GetWorld()))
+	{
+		if (!Student->GetPlayerState() || Student->GetPlayerState() == Leaving)
+		{
+			continue;
+		}
+		const UIVStudentStatusComponent* Status = Student->GetStatus();
+		if (Status->GetState() == EIVStudentState::Downed && (!Last || Status->GetDownedTime() > Last->GetStatus()->GetDownedTime()))
+		{
+			Last = Student;
+		}
+		Carried = Status->GetState() == EIVStudentState::Carried ? Student : Carried;
+	}
+	if (!GetTeacher() || (!Last && !Carried))
+	{
+		return false;
+	}
+	if (!Last)
+	{
+		// 最后的队友走了，老师正抱着他：放回地上。这会再走一次这里
+		Carried->GetStatus()->TrySetState(EIVStudentState::Downed);
+		return true;
+	}
+	if (State->GetLastStudent() != Last)
+	{
+		UE_LOG(LogIV, Log, TEXT("Last student: %s"), *Last->GetName());
+		State->SetLastStudent(Last);
+		Last->bAlwaysRelevant = true;
+	}
+	EliminateRemainingStudents(Last);
+	return true;
+}
+
+void AIVGameMode::BeginClosing()
+{
+	GetWorldTimerManager().ClearTimer(MatchTimer);
+	GetWorldTimerManager().ClearTimer(VentTimer);
+	GetIVGameState()->SetPhase(EIVMatchPhase::Closing);
+}
+
+void AIVGameMode::StartFinisher(AIVTeacherCharacter& Teacher, AIVStudentCharacter& Student)
+{
+	AIVGameState* State = GetIVGameState();
+	if (!State->IsPlayPhase() || !IsLastStudent(Student) || Student.GetStatus()->GetState() != EIVStudentState::Downed)
+	{
+		return;
+	}
+	Teacher.UnCrouch();
+	Student.UnCrouch();
+
+	// 从老师现在的方向开始，找一个两人之间没有东西、镜头也有空间的方向
+	constexpr double Gap = 105.0;	// 和 moves.py 一致，尺才打得到
+	const FVector Center = Student.GetActorLocation();
+	const double Toward = (Teacher.GetActorLocation() - Center).Rotation().Yaw;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(IVFinisher), false, &Teacher);
+	Params.AddIgnoredActor(&Student);
+	FCollisionObjectQueryParams Solid(ECC_WorldStatic);
+	Solid.AddObjectTypesToQuery(ECC_WorldDynamic);
+	const auto Room = [&](const FVector& From, const FVector& Way, double Length, float Radius)
+	{
+		FHitResult Hit;
+		return GetWorld()->SweepSingleByObjectType(Hit, From, From + Way * Length, FQuat::Identity, Solid, FCollisionShape::MakeSphere(Radius), Params) ? static_cast<double>(Hit.Distance) : Length;
+	};
+	double Best = -1.0;
+	double BestYaw = Toward;
+	for (int32 Index = 0; Index < 24; ++Index)
+	{
+		const double Off = (Index + 1) / 2 * 15.0 * (Index % 2 ? 1.0 : -1.0);
+		const FVector Way = FRotator(0.0, Toward + Off, 0.0).Vector();
+		const FVector Side = FVector::CrossProduct(Way, FVector::UpVector);		// 学生的左边：大部分镜头在这一侧
+		const double Free = Room(Center, Way, Gap + 30.0, 30.f);
+		if (Free < Gap)
+		{
+			continue;
+		}
+		const double Score = Free + Room(Center + Way * 50.0, Side, 265.0, 15.f) * 1.5 + Room(Center, -Way, 170.0, 15.f) + Room(Center + Way * 50.0, -Side, 125.0, 15.f) - FMath::Abs(Off) * 0.4;
+		if (Score > Best)
+		{
+			Best = Score;
+			BestYaw = Toward + Off;
+		}
+	}
+
+	FIVFinisher Finisher;
+	Finisher.Teacher = &Teacher;
+	Finisher.Student = &Student;
+	Finisher.StudentPlace = Center;
+	Finisher.TeacherPlace = Center + FRotator(0.0, BestYaw, 0.0).Vector() * Gap;
+	Finisher.TeacherPlace.Z = Teacher.GetActorLocation().Z;
+	Finisher.Floor = static_cast<float>(Center.Z - Student.GetSimpleCollisionHalfHeight());
+	Finisher.StartServerTime = State->GetServerWorldTimeSeconds();
+	BeginClosing();
+	State->StartFinisher(Finisher);
+	UE_LOG(LogIV, Log, TEXT("Finisher: %s and %s"), *Teacher.GetName(), *Student.GetName());
+
+	Teacher.GetInteraction()->StopInteraction();
+	Teacher.bAlwaysRelevant = true;
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		if (APlayerController* Player = It->Get())
+		{
+			Player->SetViewTarget(&Teacher);	// 画面由 AIVCameraManager 决定；这样每个人都收得到这里的角色
+		}
+	}
+	GetWorldTimerManager().SetTimer(PhaseTimer, this, &AIVGameMode::CompleteFinisher, UIVMatchConfig::Get(this).FinisherSeconds, false);
+}
+
+void AIVGameMode::CompleteFinisher()
+{
+	EliminateRemainingStudents();
+	FinishMatch(CalculateResult(GetIVGameState()->GetEscapedCount()));
 }
 
 void AIVGameMode::HandleVentClosed()
@@ -396,12 +540,15 @@ void AIVGameMode::UpdateVents()
 	}
 }
 
-void AIVGameMode::EliminateRemainingStudents()
+void AIVGameMode::EliminateRemainingStudents(const AIVStudentCharacter* Except)
 {
 	TGuardValue<bool> Guard(bEliminatingRemaining, true);
 	for (AIVStudentCharacter* Student : TActorRange<AIVStudentCharacter>(GetWorld()))
 	{
-		Student->GetStatus()->TrySetState(EIVStudentState::Eliminated);
+		if (Student != Except)
+		{
+			Student->GetStatus()->TrySetState(EIVStudentState::Eliminated);
+		}
 	}
 }
 
@@ -431,6 +578,7 @@ void AIVGameMode::FinishMatch(EIVMatchResult Result)
 	}
 	GetWorldTimerManager().ClearTimer(MatchTimer);
 	GetWorldTimerManager().ClearTimer(VentTimer);
+	GetWorldTimerManager().ClearTimer(PhaseTimer);
 	State->SetResult(Result);
 	State->SetPhase(EIVMatchPhase::Finished);
 	EndMatch();

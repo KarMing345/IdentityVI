@@ -28,7 +28,9 @@ class IDENTITYVI_API AIVPlayerController : public APlayerController
 	GENERATED_BODY()
 
 public:
+	AIVPlayerController();
 	virtual void BeginPlay() override;
+	virtual void PawnLeavingGame() override;
 	virtual void SetupInputComponent() override;
 	virtual void PlayerTick(float DeltaTime) override;
 

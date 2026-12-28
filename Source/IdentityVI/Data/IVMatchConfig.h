@@ -25,6 +25,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Match") float MatchSeconds = 720.f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Match") float ResultSeconds = 15.f;
 
+	/** 斩杀镜头和椅子淘汰镜头的长度，和 Tools/Art/moves.py 的 FINISHER、COLLAPSE 一致。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Match") float FinisherSeconds = 7.3f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Match") float ChairCollapseSeconds = 4.5f;
+
 	// ---- 电脑 ----
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Terminal") int32 TerminalCount = 6;
 	/** 修好几台就够，也是密码的位数；够了以后，剩下的电脑自动关掉。 */

@@ -31,6 +31,7 @@ DEFAULT = dict(
     fr=(0, 0, 0), fl=(0, 0, 0),                 # foot from its standing place: out, forward, up
     pr=0, pl=0,                                 # foot pitch, positive = toes down
     kr=0.12, kl=0.12,                           # knee outwards
+    turn=0,                                     # the finished pose, turned on the spot; positive = to the right
 )
 
 
@@ -125,6 +126,9 @@ def solve(pose):
         rot[foot] = axis_rot((0, 0, 1), -side * -q["k" + s] * 20) @ euler((-q["p" + s], 0, 0))
         pos["ball_" + s] = pos[foot] + rot[foot] @ (P["ball_" + s] - P[foot])
         rot["ball_" + s] = rot[foot]
+    if abs(q["turn"]) > 1e-6:
+        spin = axis_rot((0, 0, 1), float(q["turn"]))
+        rot, pos = {b: spin @ m for b, m in rot.items()}, {b: spin @ p for b, p in pos.items()}
     return rot, pos
 
 
@@ -579,6 +583,97 @@ HIGH = dict(UPWARD, al=(9, 9, -16), hl=(0, 0, 0), ar=(12, -3, 24), aim=(0.15, -0
 LOW = dict(DOWNWARD, al=(13, -4, -15), hl=(0, 0, 0), aim=(0, 1, -0.7), chest=(-26, 0, -12))
 SWING = keys((0, RAISED), (0.20, HIGH), (0.31, add(HIGH, chest=(3, 0, 2), ar=(0, -2, 1))), (0.375, LOW), (0.43, add(LOW, root=(0, 0, -1), chest=(-3, 0, 0))), (0.60, LOW), (0.86, T_STAND), (1, T_STAND))
 clip("Teacher_Intro", 7.0, threatening)
+
+
+# ------------------------------------------------------------------ the last student is caught (FIVFinisher: 7.3 s, both start together, 105 cm apart)
+# The times in seconds are shared with IVCameraManager.cpp and the sounds in IVMatchHUD.cpp.
+FINISHER = 7.3
+HAND_HIT, HEAD_HIT = 4.15, 5.55
+
+
+def timed(seconds, *frames):
+    return keys(*((t / seconds, p) for t, p in frames))
+
+
+def on_forearm(pose, side, along=3.0):
+    """The other hand holds this wrist."""
+    other = "l" if side == "r" else "r"
+    rot, pos = solve(pose)
+    pose = dict(pose)
+    wrist = pos["hand_" + side] + unit(pos["lowerarm_" + side] - pos["hand_" + side]) * along
+    pose["a" + other] = reach(pose, other, wrist - np.array([0, 0, 2.0]))
+    pose["e" + other] = np.array([0.8, -0.2, -0.8])
+    return pose
+
+
+T_GLARE = dict(T_STAND, hip=(2, 0, 0), chest=(-4, 0, 3), head=(-16, 0, 0), ar=(10, 5, -23), aim=(0.1, 1, -0.7))
+T_POINT = dict(T_STAND, ar=(1, 20, 1), er=(1, -0.2, -0.4), aim=(-0.12, 1, -0.22), chest=(-9, 0, -14), hip=(-5, 0, 0), root=(0, 4, -3), head=(-4, 0, 9), fl=(3, 9, 0), fr=(3, -6, 0))
+T_RAISE = dict(T_STAND, ar=(6, 8, 18), er=(1, -0.3, -0.2), aim=(0.1, -0.1, 1), chest=(5, 0, 4), hip=(-3, 0, 0), root=(0, 3, -2), head=(-10, 0, 0), fl=(3, 9, 0), fr=(3, -6, 0))
+T_SLAP = dict(T_STAND, ar=(-3, 25, -13), er=(1, -0.3, 0), aim=(-0.12, 1, -0.42), chest=(-20, 0, -12), hip=(-12, 0, 0), root=(0, 6, -7), head=(4, 0, 6), fl=(3, 13, 0), fr=(3, -12, 0), pr=22)
+T_WIND = dict(T_STAND, ar=(-6, 17, -6), er=(1, -0.2, 0), aim=(-1, 0.5, 0.1), chest=(-6, 0, 22), hip=(-4, 0, 8), root=(0, 0, -8), head=(-4, 0, -22), fl=(4, 6, 0), fr=(3, -5, 0), kr=0.3, kl=0.3)
+T_WHIRL = dict(T_STAND, ar=(22, 8, 2), er=(0.4, -1, 0), aim=(1, 0.25, 0.1), al=(20, 3, -2), el=(0.4, -1, 0), chest=(3, 0, 10), root=(0, 0, 4), head=(0, 0, -16), fl=(-3, 0, 0), pl=30, fr=(5, -8, 14), pr=40)
+T_CUT = dict(T_STAND, ar=(0, 27, 0), er=(1, -0.3, 0), aim=(-0.45, 1, -0.16), al=(14, -4, -12), el=(0.5, -1, 0), chest=(-12, 0, -24), hip=(-9, 0, -8), root=(0, 6, -7), head=(3, 0, 18), fr=(3, 12, 0), fl=(4, -14, 0), pl=24)
+T_AWAY = dict(T_STAND, ar=(-12, 11, -17), er=(1, -0.2, -0.2), aim=(-0.75, -0.8, -0.25), head=(-3, 0, 0), chest=(1, 0, -5))
+
+
+def spun(pose, degrees):
+    return dict(pose, turn=degrees)
+
+
+T_FINISH = timed(FINISHER, (0, T_STAND), (0.35, T_STAND), (0.8, T_GLARE), (1.45, add(T_GLARE, head=(-3, 0, 3), chest=(-2, 0, 0))), (1.62, dict(T_GLARE, ar=(8, 2, -6), chest=(3, 0, 9), aim=(0.1, 0.6, 0.5))), (1.84, T_POINT), (1.92, add(T_POINT, ar=(0, -2, 1))),
+                 (2.05, T_POINT), (3.45, add(T_POINT, ar=(0, 0, 1), head=(-3, 0, 0))), (3.85, T_RAISE), (4.02, add(T_RAISE, ar=(0, -3, 2), chest=(3, 0, 0), aim=(0, -0.3, 0))), (HAND_HIT, T_SLAP), (HAND_HIT + 0.13, add(T_SLAP, ar=(0, 0, -0.5))),
+                 (4.42, add(T_SLAP, ar=(0, -2, 7), chest=(6, 0, 3))), (4.62, spun(T_WIND, 14)), (4.90, spun(T_WHIRL, -95)), (5.16, spun(T_WHIRL, -215)), (5.38, spun(add(T_WHIRL, ar=(0, -4, 6), fr=(0, 12, -9)), -312)), (HEAD_HIT, spun(T_CUT, -360)), (HEAD_HIT + 0.14, spun(add(T_CUT, chest=(0, 0, -1)), -360)),
+                 (5.90, spun(add(T_CUT, ar=(-10, -4, 0), aim=(-0.6, -0.3, 0), chest=(0, 0, -12)), -360)), (6.25, spun(T_STAND, -366)), (6.50, spun(add(T_STAND, fr=(0, 0, 5), fl=(0, 4, 0), root=(0, 0, 1)), -450)), (6.78, spun(add(T_STAND, root=(0, 0, -1)), -540)), (7.05, spun(T_AWAY, -540)), (FINISHER, spun(add(T_AWAY, head=(-3, 0, 0)), -540)))
+clip("Teacher_Finisher", FINISHER, lambda t: T_FINISH(t))
+
+S_COWER = add(DOWN, root=(0, -2, 0), hip=(4, 0, 0), chest=(6, 0, 0), head=(26, 0, 0), ar=(1, -5, 2), al=(1, -5, 2))
+S_PLEAD = dict(DOWN, root=(0, -6, -33), hip=(8, 0, 0), chest=(-4, 0, 5), head=(18, 0, 0), ar=(-7, 25, -8), er=(0.7, -0.1, -0.9), hr=(0, 80, 0), al=(-4, 20, -8), el=(0.8, -0.2, -0.8))
+S_STUNG = add(S_PLEAD, chest=(-13, 0, 4), hip=(-4, 0, 0), ar=(2, -1, -13), al=(2, -3, -8), head=(-14, 0, 0))
+S_HURT = dict(DOWN, root=(0, -7, -33), hip=(4, 0, 0), chest=(-8, 0, 0), head=(12, 0, 6), ar=(-7, 13, -9), al=(-7, 14, -11), er=(0.9, -0.5, -0.9), el=(0.9, -0.5, -0.9))
+S_STRUCK = add(S_HURT, chest=(0, -18, -8), hip=(0, -8, 0), head=(-6, -26, -30), ar=(9, 2, 4), al=(9, 2, 4), root=(-2, 0, 0))
+S_LYING = dict(root=(-6, -6, -34), hip=(0, -84, -10), chest=(-10, -8, 0), head=(-4, -12, 0), al=(-3, 17, -14), ar=(-9, 22, 2), el=(1, -0.3, 0), er=(0.2, -1, 0), fl=(20, 14, 9), fr=(-36, 22, 6), pr=20, pl=20, kr=0.3, kl=0.3)
+S_FINISH = timed(FINISHER, (0, DOWN), (0.3, DOWN), (0.9, S_COWER), (1.7, S_COWER), (1.9, add(S_COWER, root=(0, -3, 0), chest=(5, 0, 0), ar=(5, 6, 6), al=(5, 6, 6))), (2.3, S_COWER), (2.65, S_PLEAD), (4.09, add(S_PLEAD, ar=(0, 1, 1))), (HAND_HIT + 0.02, S_STUNG), (HAND_HIT + 0.13, add(S_STUNG, ar=(0, 0, -1))),
+                 (4.55, S_HURT), (HEAD_HIT - 0.06, add(S_HURT, head=(4, 0, 0))), (HEAD_HIT + 0.03, S_STRUCK), (HEAD_HIT + 0.14, add(S_STRUCK, head=(0, -3, -2))), (5.95, add(S_STRUCK, chest=(4, 14, 6), hip=(0, 6, 0), head=(6, 20, 20))), (6.20, add(S_STRUCK, chest=(0, -6, 0), hip=(0, -14, 0), head=(2, 0, 10))),
+                 (6.48, S_LYING), (6.58, add(S_LYING, root=(0, 0, 2.5), chest=(0, 5, 0), head=(0, 6, 0))), (6.72, S_LYING), (FINISHER, S_LYING))
+
+
+def begging(t):
+    s = t * FINISHER
+    pose = S_FINISH(t)
+    shake = wave(s, 9)
+    fear = smooth(0.4, 0.9, s) * (1 - smooth(5.4, 5.5, s))
+    no = smooth(2.45, 2.75, s) * (1 - smooth(3.95, 4.1, s))
+    pose = add(pose, head=(0, 0, 25 * no * wave(s, 1.9)), chest=(0.5 * fear * shake, 0, 3 * no * wave(s, 1.9, -0.06)), ar=(0, 0.3 * fear * shake, 0.5 * fear * shake))
+    hold = smooth(2.45, 2.7, s) * (1 - smooth(4.25, 4.5, s))
+    return mix(pose, on_forearm(pose, "r"), hold) if hold > 0 else pose
+
+
+clip("Finisher", FINISHER, begging)
+
+# ------------------------------------------------------------------ out of time on the red chair (ChairCollapseSeconds): faints, slides off and ends up on the floor with the head on the seat
+# The feet start on the seat, whose top is at height 0; its front edge is 26 cm ahead and the floor 54 cm down.
+COLLAPSE = 4.5
+STIFF = dict(root=(0, 0, -0.6), chest=(-2, 0, 0), head=(9, 0, 0), ar=(-7, -9, -20), al=(-7, -9, -20), er=(1, -0.5, 0), el=(1, -0.5, 0), fr=(-1.5, 0, 0), fl=(-1.5, 0, 0))
+REEL = dict(root=(0, 0, -5), chest=(4, 0, 0), head=(6, 0, 0), ar=(17, 4, -6), al=(17, 4, -6), er=(0.6, -1, 0), el=(0.6, -1, 0), kr=0.3, kl=0.3)
+SLUMP = dict(root=(-1, 31, -74), hip=(0, -7, 78), chest=(13, 0, 0), head=(56, 0, 0), fr=(17, 45, -53), fl=(-33, 56, -53), pr=20, pl=35, kr=0.2, kl=0.2, er=(1, -0.2, 0.3), el=(0.6, 0.2, -0.5))
+SLUMP["ar"], SLUMP["al"] = reach(SLUMP, "r", (-25, 4, 5)), reach(SLUMP, "l", (-20, 62, -48))
+C_FALL = timed(COLLAPSE, (0, dict(STIFF, chest=(-7, 0, 0), head=(-15, 0, 0))), (0.16, STIFF), (0.5, STIFF), (0.72, add(REEL, root=(-4, 0, 0), hip=(0, -8, 0), chest=(0, -9, 0), head=(0, -14, 0))), (0.98, add(REEL, root=(4, 2, -1), hip=(0, 9, 0), chest=(0, 10, 0), head=(-8, 16, 0))),
+               (1.22, add(REEL, root=(-4, 2, -2), hip=(4, -9, 0), chest=(6, -8, 0), head=(8, -16, 0))), (1.42, add(REEL, root=(0, 3, -8), hip=(6, 0, 0), chest=(4, 4, 0), head=(16, 6, 0), ar=(-3, 6, -4), al=(-3, 6, -4))),
+               (1.66, dict(REEL, root=(0, 22, -34), hip=(14, 0, 14), chest=(-6, 0, 0), head=(-4, 0, 0), ar=(12, -6, 8), al=(12, -6, 8), fr=(2, 40, -30), fl=(2, 44, -26), pr=-10, pl=-10)),
+               (1.92, dict(REEL, root=(0, 36, -81), hip=(4, 0, 46), chest=(-18, 0, 0), head=(-16, 0, 0), ar=(9, 6, -12), al=(9, 6, -12), fr=(9, 58, -53), fl=(-14, 64, -53), pr=-20, pl=-10)),
+               (2.06, dict(REEL, root=(0, 36, -78), hip=(4, 0, 56), chest=(-10, 0, 0), head=(-6, 4, 0), ar=(9, 6, -10), al=(9, 6, -10), fr=(12, 54, -53), fl=(-20, 62, -53), pr=0, pl=0)),
+               (2.28, dict(REEL, root=(0, 36, -81), hip=(0, 0, 66), chest=(-6, 0, 0), head=(-8, 0, 0), ar=(8, 8, -8), al=(8, 6, -14), fr=(15, 50, -53), fl=(-28, 60, -53), pr=10, pl=20)),
+               (2.60, SLUMP), (2.70, add(SLUMP, chest=(-5, 0, 0), head=(-7, 0, 0))), (2.82, SLUMP), (COLLAPSE, SLUMP))
+
+
+def fainting(t):
+    s = t * COLLAPSE
+    fear = smooth(0.1, 0.2, s) * (1 - smooth(0.5, 0.6, s))
+    limp = smooth(3.0, 3.3, s) * (1 - smooth(4.2, 4.5, s))      # still breathing
+    return add(C_FALL(t), chest=(0.8 * limp * wave(s, 0.8), 0.5 * fear * wave(s, 11), 0), root=(0.3 * fear * wave(s, 11), 0, 0))
+
+
+clip("Collapse", COLLAPSE, fainting)
 
 
 if __name__ == "__main__":
