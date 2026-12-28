@@ -5,6 +5,10 @@ public class IdentityVI : ModuleRules
 	public IdentityVI(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.Add("UnrealEd");
+		}
 
 		PublicDependencyModuleNames.AddRange(new string[]
 		{

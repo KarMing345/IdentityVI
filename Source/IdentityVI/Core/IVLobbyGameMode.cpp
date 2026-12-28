@@ -3,6 +3,7 @@
 #include "Core/IVLobbyGameState.h"
 #include "Core/IVPlayerController.h"
 #include "Core/IVPlayerState.h"
+#include "Dev/IVEditorPlay.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
 #include "UI/IVUIHUD.h"
@@ -21,7 +22,8 @@ void AIVLobbyGameMode::InitGame(const FString& MapName, const FString& Options, 
 {
 	Super::InitGame(MapName, Options, ErrorMessage);
 	// 从对局返回时，沿用上一局的人数设置
-	InitialRequiredPlayers = UGameplayStatics::GetIntOption(Options, TEXT("DevPlayers"), AIVLobbyGameState::MaxPlayers);
+	const int32 Players = IVEditorPlay::PlayerCount(GetWorld());
+	InitialRequiredPlayers = UGameplayStatics::GetIntOption(Options, TEXT("DevPlayers"), Players ? Players : AIVLobbyGameState::MaxPlayers);
 }
 
 void AIVLobbyGameMode::InitGameState()

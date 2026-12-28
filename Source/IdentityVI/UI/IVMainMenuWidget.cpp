@@ -1,4 +1,6 @@
 #include "UI/IVMainMenuWidget.h"
+#include "Dev/IVEditorPlay.h"
+#include "Engine/World.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
@@ -171,6 +173,15 @@ void UIVMainMenuWidget::NativeConstruct()
 	GetSessions().OnSessionEvent.AddUniqueDynamic(this, &UIVMainMenuWidget::HandleSessionEvent);
 	SetBusy(false, FString());
 	const FString Reason = GetSessions().ConsumeDisconnectReason();
+	if (IVEditorPlay::PlayerCount(GetWorld()))
+	{
+		const bool bHost = GetWorld()->GetNetMode() == NM_ListenServer;
+		SetBusy(true, bHost ? TEXT("Editor multiplayer: click Host a room to bring all windows into the lobby.")
+			: TEXT("Editor multiplayer: waiting for the host to open the lobby."));
+		CancelButton->SetVisibility(ESlateVisibility::Collapsed);
+		HostButton->SetIsEnabled(bHost);
+		return;
+	}
 	Search();
 	if (!Reason.IsEmpty())
 	{

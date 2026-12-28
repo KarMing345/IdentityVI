@@ -1,4 +1,5 @@
 #include "UI/IVLobbyWidget.h"
+#include "Dev/IVEditorPlay.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
@@ -97,6 +98,11 @@ void UIVLobbyWidget::BuildHeader(bool bHost)
 		IVUI::SetSpacing(*CodeText, FMargin(10.f, 0.f, 14.f, 0.f), false, VAlign_Center);
 		IVUI::AddButton(Tree, *Row, FString(), IVUI::Raised, [Shown] { FPlatformApplicationMisc::ClipboardCopy(*Shown); }, 0.f, TEXT("IconCopy"), 11);
 	};
+	if (IVEditorPlay::PlayerCount(GetWorld()))
+	{
+		IVUI::AddText(Tree, *Chip(TEXT("IconNetwork"), IVUI::Sky), TEXT("Editor multiplayer"), 14, IVUI::TextColor, 0.f);
+		return;
+	}
 	const FString Code = Sessions->GetRoomCode();
 	if (Code.IsEmpty())
 	{

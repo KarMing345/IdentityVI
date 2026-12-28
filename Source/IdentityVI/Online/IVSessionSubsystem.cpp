@@ -4,6 +4,7 @@
 #include "Core/IVTypes.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
+#include "Dev/IVEditorPlay.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/NetDriver.h"
@@ -101,6 +102,16 @@ bool UIVSessionSubsystem::IsLan() const
 
 void UIVSessionSubsystem::HostGame()
 {
+	// PIE has already connected the clients. OpenLevel would disconnect them.
+	if (const int32 Players = IVEditorPlay::PlayerCount(GetWorld()))
+	{
+		if (GetWorld()->GetNetMode() != NM_ListenServer ||
+			!GetWorld()->ServerTravel(FString::Printf(TEXT("%s?listen?DevPlayers=%d"), *LobbyMapPath, Players)))
+		{
+			OnSessionEvent.Broadcast(EIVSessionEvent::HostFailed, TEXT("EditorTravelFailed"));
+		}
+		return;
+	}
 	OnlineCode.Reset();
 	if (!FIVOnlineRooms::IsConfigured())
 	{
@@ -409,11 +420,21 @@ FString UIVSessionSubsystem::ConsumeDisconnectReason()
 
 FString UIVSessionSubsystem::GetPlayerName() const
 {
+#if WITH_EDITOR
+	if (IVEditorPlay::PlayerCount(GetWorld()))
+	{
+		return FString::Printf(TEXT("Player %d"), GetWorld()->GetPackage()->GetPIEInstanceID() + 1);
+	}
+#endif
 	return PlayerName.IsEmpty() ? FString(TEXT("Player")) : PlayerName;
 }
 
 void UIVSessionSubsystem::SetPlayerName(const FString& InName)
 {
+	if (IVEditorPlay::PlayerCount(GetWorld()))
+	{
+		return;
+	}
 	PlayerName = InName.TrimStartAndEnd().Left(MaxNameLength);
 	SaveConfig();
 }

@@ -7,6 +7,7 @@
 #include "Core/IVPlayerController.h"
 #include "Core/IVPlayerState.h"
 #include "Data/IVMatchConfig.h"
+#include "Dev/IVEditorPlay.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerStart.h"
 #include "Interactables/IVComputerTerminal.h"
@@ -33,6 +34,13 @@ void AIVGameMode::InitGame(const FString& MapName, const FString& Options, FStri
 	// 由大厅的人数设置传入；直接打开地图测试时也可以手动加
 	RequiredPlayers = FMath::Max(1, UGameplayStatics::GetIntOption(Options, TEXT("DevPlayers"), RequiredPlayers));
 	bFromLobby = UGameplayStatics::HasOption(Options, TEXT("FromLobby"));
+	if (!bFromLobby)
+	{
+		if (const int32 Players = IVEditorPlay::PlayerCount(GetWorld()))
+		{
+			RequiredPlayers = Players;
+		}
+	}
 }
 
 void AIVGameMode::HandleMatchIsWaitingToStart()
