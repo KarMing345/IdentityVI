@@ -34,10 +34,12 @@ AIVTeacherCharacter::AIVTeacherCharacter()
 
 	RedLight = CreateDefaultSubobject<USpotLightComponent>(TEXT("RedLight"));
 	RedLight->SetupAttachment(RootComponent);
-	RedLight->SetRelativeLocationAndRotation(FVector(45.0, 0.0, 70.0), FRotator(-24.0, 0.0, 0.0));
+	RedLight->SetRelativeLocationAndRotation(FVector(20.0, 0.0, 70.0), FRotator(-24.0, 0.0, 0.0));
+	RedLight->SetCastShadows(false);	// 会投影的话，手、尺和扛着的学生一晃就把光挡掉，看起来在闪
 	RedLight->SetLightColor(FLinearColor(1.f, 0.02f, 0.01f));
-	RedLight->SetIntensityUnits(ELightUnits::Candelas);
-	RedLight->SetIntensity(60.f);
+	RedLight->bUseInverseSquaredFalloff = false;	// 平方衰减的灯，弯腰时头发凑近会亮成一团
+	RedLight->SetLightFalloffExponent(1.5f);
+	RedLight->SetIntensity(11.f);
 	RedLight->SetAttenuationRadius(650.f);
 	RedLight->SetInnerConeAngle(16.f);
 	RedLight->SetOuterConeAngle(34.f);
@@ -66,7 +68,24 @@ void AIVTeacherCharacter::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	TickStunStars(DeltaSeconds);
 	TickCharge();
-	RedLight->SetVisibility(!IsDizzy());	// 晕着的时候看不见人
+	RecordBook->SetVisibility(!IsInIntro());	// 开场要用这只手接尺
+	TickRedLight(DeltaSeconds);
+}
+
+void AIVTeacherCharacter::TickRedLight(float DeltaSeconds)
+{
+	// 灯不投影，所以靠近墙时把光往脚边收，不让它漏到隔壁房间
+	constexpr double Reach = 650.0;
+	constexpr double Height = 160.0;	// 灯离地面
+	const FVector Start = RedLight->GetComponentLocation();
+	FHitResult Hit;
+	const bool bWall = GetWorld()->LineTraceSingleByObjectType(Hit, Start, Start + GetActorForwardVector() * Reach, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionQueryParams(SCENE_QUERY_STAT(IVRedLight), false, this));
+	RedLightReach = FMath::FInterpTo(RedLightReach, bWall ? Hit.Distance : Reach, DeltaSeconds, 12.0);
+	const double Aim = FMath::Clamp(RedLightReach * 0.8, 60.0, 360.0);
+	RedLight->SetRelativeRotation(FRotator(-FMath::RadiansToDegrees(FMath::Atan2(Height, Aim)), 0.0, 0.0));
+	const double Radius = FMath::Min(Reach, FMath::Sqrt(FMath::Square(RedLightReach) + FMath::Square(Height)) + 60.0);
+	RedLight->SetAttenuationRadius(Radius);
+	RedLight->SetIntensity(10.0 / FMath::Pow(1.0 - FMath::Square(Height / Radius), 1.5));	// 范围收短时，脚边一样亮
 }
 
 void AIVTeacherCharacter::TickStunStars(float DeltaSeconds)
@@ -137,6 +156,17 @@ void AIVTeacherCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		}
 	}
 	Super::EndPlay(EndPlayReason);
+}
+
+float AIVTeacherCharacter::GetIntroSeconds() const
+{
+	return UIVMatchConfig::Get(this).TeacherIntroSeconds;
+}
+
+float AIVTeacherCharacter::GetIntroTurn(float Alpha) const
+{
+	// 黑幕后从正面绕一圈，停在右前方看老师挥尺，再绕到背后。时间和 Tools/Art/moves.py 的 Teacher_Intro 对准
+	return 180.f + 410.f * FMath::SmoothStep(0.10f, 0.71f, Alpha) + 130.f * FMath::SmoothStep(0.89f, 1.f, Alpha);
 }
 
 float AIVTeacherCharacter::GetBaseSpeed() const

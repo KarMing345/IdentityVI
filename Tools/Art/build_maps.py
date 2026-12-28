@@ -13,6 +13,7 @@ import unreal
 PROJECT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))).replace("\\", "/")
 sys.path.insert(0, PROJECT + "/Tools/Art")
 import layout as L
+import plans
 
 ROOT = "/Game/IVI"
 ART = ROOT + "/Art"
@@ -438,6 +439,193 @@ def library(bps):
     level.finish(bps["mode"])
 
 
+# ------------------------------------------------------------------ the four maps the host can choose from
+def gap_to(x, y, rects):
+    """Distance in cm from a point to the nearest rectangle (x0, y0, x1, y1)."""
+    return min((math.hypot(max(a - x, 0, x - c), max(b - y, 0, y - d)) for a, b, c, d in rects), default=1e9)
+
+
+def plan_map(bps, key):
+    """L_Library_A to D from plans.py: same furniture, light and rules as the first library, other rooms."""
+    p = plans.PLANS[key]()
+    level, rng = Level("L_Library_" + key), random.Random(key)
+    W, D, H = L.WIDTH, L.DEPTH, L.VISUAL_HEIGHT
+    outer, shelves = plans.outer(p), plans.shelves(p)
+    solids = [tuple(c * 100 for c in r[:4]) for r in p.rects if r[4] == "solid"]
+    level.blocker(W / 2, D / 2, -10, W + 1200, D + 1200, 20, "Floor")
+    level.blocker(W / 2, D / 2, L.WALL_HEIGHT + 10, W + 20, D + 20, 20, "Ceiling")
+
+    # walls: collision, models, and a column where a wall ends or meets another one
+    runs = [(v, f, a, b, [(e, L.EXIT_HALF) for e in exits], side) for v, f, a, b, exits, side, windows in outer]
+    runs += [(v, f * 100, a * 100, b * 100, [(g * 100, L.VAULT_HALF if k == "W" else L.INNER_DOOR_HALF) for g, k in gaps], 0) for v, f, a, b, gaps, kind in p.runs if kind == "wall"]
+    number, walls = 0, []
+    for vertical, fixed, start, end, gaps, side in runs:
+        cursor = start
+        for at, half in sorted(gaps) + [(None, 0)]:
+            stop = end if at is None else at - half
+            for a, b, bottom in ((cursor, stop, 0), (at - half, at + half, L.DOOR_HEIGHT)) if at is not None else ((cursor, stop, 0),):
+                if b - a > 1:
+                    size, middle = (20, b - a) if vertical else (b - a, 20), (a + b) / 2
+                    level.blocker(*((fixed, middle) if vertical else (middle, fixed)), (L.WALL_HEIGHT + bottom) / 2, *size, L.WALL_HEIGHT - bottom, f"Wall_{number:02}", None if bottom else "MapWall")
+                    number += 1
+            if at is not None:
+                cursor = at + half
+        walls.append((fixed - 10, start, fixed + 10, end) if vertical else (start, fixed - 10, end, fixed + 10))
+    prefix = f"SM_Map{key}_"
+    for path in sorted(EAL.list_assets(ART + "/Meshes")):
+        if path.rsplit("/", 1)[1].startswith(prefix):
+            level.model(asset(path), 0, 0, folder="Building")
+    for i in range(7):
+        level.model(asset(f"{ART}/Building/SM_Ceiling_{i}"), 0, 0, folder="Building").tags = ["Roof"]
+    corners = {(f, e) if v else (e, f) for v, f, a, b, gaps, side in runs for e in (a, b)}
+    corners |= {(r[1], q[1]) for r in runs for q in runs if r[0] and not q[0] and r[2] < q[1] < r[3] and q[2] < r[1] < q[3]}
+    openings = [(f, g, h) if v else (g, f, h) for v, f, a, b, gaps, side in runs for g, h in gaps]
+    for x, y in sorted(corners):
+        if all(math.hypot(x - a, y - b) > h + 24 for a, b, h in openings):
+            level.model(sm("SM_Column"), x, y, folder="Building")
+
+    # shelves: a long row is several bookcases, each scaled a little to fit
+    lengths = [100, 140, 190, 240, 300, 400, 500, 600, 700]
+    ladders = 0
+
+    def bookcases(x0, y0, x1, y1, ladder=True):
+        nonlocal ladders
+        across = x1 - x0 > y1 - y0
+        length, x, y = max(x1 - x0, y1 - y0), (x0 + x1) / 2, (y0 + y1) / 2
+        count = max(1, math.ceil(length / 760))
+        each = length / count
+        mesh = min(lengths, key=lambda n: abs(math.log(n / each)))
+        for k in range(count):
+            off = -length / 2 + (k + 0.5) * each
+            level.model(sm(f"SM_Shelf_{mesh}_250"), x + (off if across else 0), y + (0 if across else off), 0, 90 if across else 0, (1, each / mesh, 1), folder="Shelves")
+        if ladder and length > 330:
+            ladders += 1
+            if ladders % 3 == 0:
+                level.model(sm("SM_Ladder"), *((x, y + 28) if across else (x + 28, y)), 0, 90 if across else 0)
+
+    for i, r in enumerate(shelves):
+        level.blocker((r[0] + r[2]) / 2, (r[1] + r[3]) / 2, 125, r[2] - r[0], r[3] - r[1], 250, f"Shelf_{i:02}", "MapShelf")
+        bookcases(*r)
+    for i, (x0, y0, x1, y1) in enumerate(solids):      # a whole block of books: bookcases all round, closed on top
+        level.blocker((x0 + x1) / 2, (y0 + y1) / 2, 125, x1 - x0, y1 - y0, 250, f"Block_{i:02}", "MapShelf")
+        for r in ((x0, y0, x1, y0 + 60), (x0, y1 - 60, x1, y1), (x0, y0 + 60, x0 + 60, y1 - 60), (x1 - 60, y0 + 60, x1, y1 - 60)):
+            bookcases(*r, ladder=False)
+        lid = level.model(CUBE, (x0 + x1) / 2, (y0 + y1) / 2, 240, 0, ((x1 - x0 - 112) / 100, (y1 - y0 - 112) / 100, 0.1), "Shelves")
+        lid.static_mesh_component.set_material(0, asset(ART + "/MI_Wood"))
+
+    # windows, curtains and pictures
+    art, hung, glass = ["SM_Poster0", "SM_NoticeBoard", "SM_Poster1", "SM_WallClock", "SM_Poster2"], 0, 0
+    windows_of = {(o[0], o[1]): o[6] for o in outer}
+    met = [(v, f, a, b) for v, f, a, b, gaps, side in runs]
+    for vertical, fixed, start, end, gaps, side in runs:
+        windows = windows_of[(vertical, fixed)] if side else []
+
+        def put(mesh, along, face, z, off=10):
+            yaw = (0 if face > 0 else 180) if vertical else (90 if face > 0 else -90)
+            return level.model(mesh, *((fixed + face * off, along) if vertical else (along, fixed + face * off)), z, yaw)
+
+        for w in windows:
+            level.model(sm("SM_WindowFrame"), *((fixed, w) if vertical else (w, fixed)), 0, 0 if vertical else 90)
+            moon = vertical and fixed == 0 and w == max(windows)
+            glass += 1
+            put(sm("SM_WindowGlass0" if moon else f"SM_WindowGlass{1 + glass % 4}"), w, side, 0, -14).static_mesh_component.set_editor_property("cast_shadow", False)
+            put(sm("SM_Curtain"), w, side, 0)
+        crossing = [f for v, f, a, b in met if v != vertical and a - 30 <= fixed <= b + 30]
+        for face in (side,) if side else (1, -1):
+            at = start + 110
+            while at < end - 110:
+                if all(abs(at - g) > 250 for g, h in gaps) and all(abs(at - c) > 130 for c in crossing) and all(abs(at - w) > 230 for w in windows):
+                    name = art[hung % len(art)]
+                    put(sm(name), at, face, 300 if name == "SM_WallClock" else 200)
+                    hung += 1
+                    at += 380
+                else:
+                    at += 25
+        if not side:
+            cuts = sorted({start, end, *(c for c in crossing if start < c < end)})
+            for a, b in zip(cuts, cuts[1:]):
+                if b - a > 250:
+                    for face in (1, -1):
+                        fairy_lights(level, fixed, a + 34, b - 34, vertical, face)
+
+    # desks stand only where there is plenty of room on every side, so they never change how a chase runs
+    solid = walls + [tuple(r) for r in shelves] + solids
+    marks = [(m[1] * 100, m[2] * 100) for m in p.marks]
+    points = [(x * 100, y * 100) for x, y in p.pcs + p.chairs + p.vents + p.students + [p.teacher] + [d[1:3] for d in p.doors]]
+    used = [(x - 60, y - 60, x + 60, y + 60) for x, y in points] + [(x - 130, y - 130, x + 130, y + 130) for x, y in marks]
+    used += [(x - h, y - h, x + h, y + h) for x, y, h in openings]
+    spots = [(x, y) for x in range(200, W - 199, 50) for y in range(200, D - 199, 50)]
+    rng.shuffle(spots)
+    desks = []
+    for x, y in spots:
+        edge = [(x + i * 90, y + j * 45) for i in (-1, 0, 1) for j in (-1, 0, 1)]
+        if len(desks) < 9 and all(gap_to(*q, solid) > 210 and gap_to(*q, used) > 210 for q in edge) and all(math.hypot(x - a, y - b) > 750 for a, b in desks):
+            desks.append((x, y))
+    for i, (x, y) in enumerate(desks):
+        level.blocker(x, y, 37.5, L.DESK[0], L.DESK[1], 75, f"Desk_{i:02}")
+        level.model(sm("SM_ReadingDesk"), x, y, 0, 0 if i % 2 else 180, folder="Furniture")
+        level.model(sm("SM_Rug1" if i % 2 else "SM_Rug3"), x, y, 0, 0, shadow=False)
+        flip = 1 if i % 2 else -1
+        level.desk_lamp(x - 4 * flip, y - 32 * flip, 75.5, 0 if i % 2 else 180)
+
+    # plants, globes and piles of books against the walls
+    used += [(x - 90, y - 60, x + 90, y + 60) for x, y in desks]
+    props, placed = [("SM_Plant", 34, 130), ("SM_Globe", 40, 105), ("SM_Plant", 34, 130), ("SM_BookPile0", 34, 0), ("SM_BookPile1", 34, 0), ("SM_BookPile2", 34, 0)], 0
+    free = [(i, v, f, at, face) for i, (v, f, a, b, gaps, side) in enumerate(runs) for face in ((side,) if side else (1, -1)) for at in range(int(a) + 90, int(b) - 60, 60)]
+    rng.shuffle(free)
+    for i, vertical, fixed, at, face in free:
+        if placed >= 30:
+            break
+        name, deep, height = props[placed % len(props)]
+        x, y = (fixed + face * (14 + deep), at) if vertical else (at, fixed + face * (14 + deep))
+        if gap_to(x, y, used) < 190 or gap_to(x, y, solid[:i] + solid[i + 1:]) < 190:
+            continue
+        used.append((x - 60, y - 60, x + 60, y + 60))
+        level.model(sm(name), x, y, 0, ((0 if face > 0 else 180) if vertical else (90 if face > 0 else -90)) + rng.uniform(-30, 30))
+        if height:
+            level.blocker(x, y, height / 2, deep * 2, deep * 2, height, f"Prop_{placed:02}")
+        placed += 1
+
+    # lamps in the ceiling, every fourth one on; none half inside a wall
+    for i in range(12):
+        for j in range(9):
+            x, y = 250 + i * 500, 250 + j * 500
+            if gap_to(x, y, walls) < 75:
+                continue
+            panel = level.model(sm("SM_LightPanel"), x, y, H - 1, shadow=False)
+            panel.tags = ["Roof"]
+            for slot, material in enumerate(panel.static_mesh_component.get_materials()):
+                if (i + j) % 4 and material.get_name() == "MI_LampWhite":
+                    panel.static_mesh_component.set_material(slot, asset(ART + "/MI_LampOff"))
+    for x, y, sx, sy in L.ZONES[:6]:
+        level.light(x, y, H - 90, 4.6, 1350, (1.0, 0.78, 0.52), False, 0.0, 60)
+    for x in (1000, 3000, 5000):
+        level.light(x, 450, H - 90, 4.0, 1250, (1.0, 0.78, 0.52), False, 0.0, 60)
+
+    # gameplay
+    for kind, label, places in (("terminal", "PC", p.pcs), ("chair", "Chair", p.chairs), ("vent", "Vent", p.vents)):
+        for i, (x, y) in enumerate(places):
+            level.spawn(bps[kind], x * 100, y * 100, 0, 0, f"{label}_{i + 1}", "Gameplay")
+    for kind, label, letter in (("cart", "Cart", "B"), ("vault", "Vault", "W")):
+        for i, m in enumerate([m for m in p.marks if m[0] == letter]):
+            level.spawn(bps[kind], m[1] * 100, m[2] * 100, 0, 0 if m[3] else 90, f"{label}_{i + 1}", "Gameplay")
+    for name, (title, x, y, _) in zip(("MainDoor", "SideDoor"), p.doors):
+        x, y, out = x * 100, y * 100, -1 if y == 0 else 1
+        level.spawn(bps["door"], x, y, 0, 90 * out, name, "Gameplay")
+        level.light(x, y - out * 90, 330, 3.0, 420, (0.45, 1.0, 0.65), False, 0.0)
+        level.model(sm("SM_Outside"), x, y + out * 1500, 400, -90 * out, (1, 1, 1), "Building", False).set_actor_label("Outside")
+        level.model(sm("SM_Rug2"), x, y - out * 125, 0, 0, (0.34, 0.62, 1), shadow=False)
+    ground = level.model(CUBE, W / 2, D / 2, -14, 0, ((W + 6000) / 100, (D + 6000) / 100, 0.06), "Building")
+    ground.static_mesh_component.set_material(0, asset(ART + "/MI_Terrazzo"))
+    for tag, x, y in [("Teacher", *p.teacher)] + [("Student", *s) for s in p.students]:
+        # everybody starts facing the middle, so the opening camera has room behind them
+        yaw = math.degrees(math.atan2(22.5 - y, 30 - x))
+        level.spawn(unreal.PlayerStart, x * 100, y * 100, 100, yaw, None, "Starts").set_editor_property("player_start_tag", tag)
+    unreal.log(f"MAPS {key}: shelves {len(shelves)}, desks {len(desks)}, pictures {hung}, wall props {placed}")
+    level.night()
+    level.finish(bps["mode"])
+
+
 # ------------------------------------------------------------------ menu scenes
 def doll(level, name, x, y, yaw, scale=0.94, z=0, start=0.0):
     actor = level.spawn(unreal.SkeletalMeshActor, x, y, z, yaw - 90, "Doll_" + name, "Cast")
@@ -553,7 +741,7 @@ def lobby():
 # looking towards -X, Unreal's left-handed axes put +Y on the left
 CAMERA_LEFT_IS_PLUS_Y = True
 
-stages = os.environ.get("MAP_STAGES", "blueprints library menus").split()
+stages = os.environ.get("MAP_STAGES", "blueprints library plans menus").split()
 if "blueprints" in stages:
     blueprints = make_blueprints(*make_input())
 else:
@@ -561,6 +749,9 @@ else:
     blueprints = {k: must(unreal.load_class(None, f"{ROOT}/Blueprints/{v}.{v}_C"), v) for k, v in names.items()}
 if "library" in stages:
     library(blueprints)
+if "plans" in stages:
+    for key in os.environ.get("MAP_PLANS", "ABCD"):
+        plan_map(blueprints, key)
 if "menus" in stages:
     main_menu()
     lobby()

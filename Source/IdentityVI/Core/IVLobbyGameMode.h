@@ -23,16 +23,15 @@ public:
 	/** 位置已被占用时忽略请求；选择改变后自动取消准备。 */
 	void HandleChooseTeam(AIVPlayerController* Player, EIVTeam Team, EIVStudentRole StudentRole);
 	void HandleSetRequiredPlayers(int32 Count);
+	void HandleSetMap(int32 Index);
 
 	/** 条件见 AIVLobbyGameState::GetStartBlocker。 */
 	bool TryStartMatch();
-
-protected:
-	UPROPERTY(EditDefaultsOnly, Category = "IV") FString MatchMapPath = TEXT("/Game/IVI/Maps/L_Library");
 
 private:
 	AIVLobbyGameState* GetLobbyState() const;
 
 	int32 InitialRequiredPlayers = 0;
+	int32 InitialMap = 0;
 	bool bStarting = false;
 };

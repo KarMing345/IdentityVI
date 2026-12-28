@@ -30,6 +30,9 @@ public:
 	/** 距离闭馆还有几秒；未开始时为 0。 */
 	UFUNCTION(BlueprintPure, Category = "IV") float GetRemainingSeconds() const;
 
+	/** 开场镜头已经播了几秒；还没开始时是负数。每个角色播多久见 AIVCharacterBase::GetIntroSeconds。 */
+	float GetIntroTime() const { return IntroStartServerTime > 0.0 ? static_cast<float>(GetServerWorldTimeSeconds() - IntroStartServerTime) : -1.f; }
+
 	/** 放学铃期间老师加速。 */
 	bool IsBellRinging() const { return GetServerWorldTimeSeconds() < BellEndServerTime; }
 
@@ -39,6 +42,7 @@ public:
 	// ---- 以下仅服务器调用 ----
 	void SetMatchConfig(const UIVMatchConfig* InConfig) { MatchConfig = InConfig; }
 	void SetPhase(EIVMatchPhase InPhase);
+	void StartIntro() { IntroStartServerTime = GetServerWorldTimeSeconds(); }
 	void SetMatchEndTime(double InEndServerTime) { MatchEndServerTime = InEndServerTime; }
 	void SetBellEndTime(double InEndServerTime) { BellEndServerTime = InEndServerTime; }
 	void AddCompletedTerminal();
@@ -55,5 +59,6 @@ private:
 	UPROPERTY(ReplicatedUsing = OnRep_MatchInfo) int32 EscapedCount = 0;
 	/** 复制结束时刻，客户端自己算剩余时间，不用每帧同步。 */
 	UPROPERTY(Replicated) double MatchEndServerTime = 0.0;
+	UPROPERTY(Replicated) double IntroStartServerTime = 0.0;
 	UPROPERTY(Replicated) double BellEndServerTime = 0.0;
 };

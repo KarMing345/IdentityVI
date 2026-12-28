@@ -51,6 +51,52 @@ def fresh_material(folder, name, **props):
     return node, link, mul, finish
 
 
+# computers and door keypads: a soft line around everything the game draws into the custom stencil, also through walls. 1 = blue, 2 = green
+OUTLINE = """
+const float2 Step = GetSceneTextureBufferSize(PPI_CustomStencil).zw * max(1.0, GetSceneTextureViewSize(PPI_CustomStencil).y / 1080.0);
+const float2 UV = GetDefaultSceneTextureUV(Parameters, PPI_CustomStencil);
+const float Here = SceneTextureLookup(UV, PPI_CustomStencil, false).r;
+float Near = 0;
+for (int i = 0; i < 24; ++i)
+{
+	const float Angle = 6.2831853 * i / 12.0;
+	const float2 At = UV + float2(cos(Angle), sin(Angle)) * Step * (i < 12 ? 1.3 : 2.6);
+	Near = max(Near, SceneTextureLookup(ClampSceneTextureUV(At, PPI_CustomStencil), PPI_CustomStencil, false).r);
+}
+const float3 Color = max(Near, Here) > 1.5 ? float3(0.35, 1.3, 0.65) : float3(0.40, 0.95, 1.7);
+return lerp(Scene.rgb, Color, Here > 0.5 ? 0 : 0.55 * saturate(Near));
+"""
+
+
+def outline():
+    # the Stencil pin is not read, but without that node Unreal does not draw the custom stencil at all
+    path = f"{UI}/M_Outline"
+    if EAL.does_asset_exist(path):
+        EAL.delete_asset(path)
+    mat = TOOLS.create_asset("M_Outline", UI, unreal.Material, unreal.MaterialFactoryNew())
+    mat.set_editor_property("material_domain", unreal.MaterialDomain.MD_POST_PROCESS)
+    mat.set_editor_property("blendable_location", unreal.BlendableLocation.BL_SCENE_COLOR_AFTER_DOF)
+    code = LIB.create_material_expression(mat, unreal.MaterialExpressionCustom, -300, 0)
+    inputs = []
+    for name in ("Scene", "Stencil"):
+        pin = unreal.CustomInput()
+        pin.set_editor_property("input_name", name)
+        inputs.append(pin)
+    code.set_editor_property("inputs", inputs)
+    code.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+    code.set_editor_property("code", OUTLINE)
+    for name, source in (("Scene", unreal.SceneTextureId.PPI_POST_PROCESS_INPUT0), ("Stencil", unreal.SceneTextureId.PPI_CUSTOM_STENCIL)):
+        texture = LIB.create_material_expression(mat, unreal.MaterialExpressionSceneTexture, -700, 0)
+        texture.set_editor_property("scene_texture_id", source)
+        if not LIB.connect_material_expressions(texture, "Color", code, name):
+            raise RuntimeError("ART M_Outline pin " + name)
+    LIB.connect_material_property(code, "", MP.MP_EMISSIVE_COLOR)
+    LIB.recompile_material(mat)
+    EAL.save_loaded_asset(mat)
+
+
+outline()
+
 # stars: their own colours, always bright
 node, link, mul, finish = fresh_material(ART, "M_StunStar", two_sided=True)
 STAR = finish(mul(node(unreal.MaterialExpressionVertexColor), 1.6))

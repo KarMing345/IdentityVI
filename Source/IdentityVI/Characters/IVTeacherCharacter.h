@@ -50,6 +50,10 @@ public:
 
 protected:
 	virtual float GetBaseSpeed() const override;
+	virtual float GetIntroTurn(float Alpha) const override;
+public:
+	virtual float GetIntroSeconds() const override;
+protected:
 
 	/** 在所有客户端播放挥击动作。 */
 	UFUNCTION(BlueprintImplementableEvent, Category = "IV") void OnAttackStarted();
@@ -66,6 +70,8 @@ private:
 	UFUNCTION() void OnRep_CarriedStudent();
 	UFUNCTION() void HandleCarriedStateChanged(EIVStudentState OldState, EIVStudentState NewState);
 	/** 被架子砸晕：三颗星星绕着头顶转，所有人都看得到。 */
+	void TickRedLight(float DeltaSeconds);
+	double RedLightReach = 650.0;
 	void TickStunStars(float DeltaSeconds);
 	void TickCharge();
 	void SetCharging(bool bInCharging);

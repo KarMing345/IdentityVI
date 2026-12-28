@@ -158,6 +158,15 @@ void AIVPlayerController::ServerSetRequiredPlayers_Implementation(int32 Count)
 	}
 }
 
+void AIVPlayerController::ServerSetMap_Implementation(int32 Index)
+{
+	AIVLobbyGameMode* Lobby = GetWorld()->GetAuthGameMode<AIVLobbyGameMode>();
+	if (Lobby && IsLocalController())
+	{
+		Lobby->HandleSetMap(Index);
+	}
+}
+
 void AIVPlayerController::ToggleLeaveMenu()
 {
 	if (LeaveWidget && LeaveWidget->IsInViewport())

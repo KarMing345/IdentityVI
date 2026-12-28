@@ -2,7 +2,11 @@
 
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Engine/ExponentialHeightFog.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/PlatformMisc.h"
@@ -61,6 +65,25 @@ void UIVScreenshotTour::Tick(float DeltaTime)
 		}
 		Camera->SetActorLocationAndRotation(FVector(FCString::Atod(*Parts[1]), FCString::Atod(*Parts[2]), FCString::Atod(*Parts[3])),
 			FRotator(FCString::Atod(*Parts[4]), FCString::Atod(*Parts[5]), 0.0));
+		if (Parts.Num() >= 7)	// 第七个数是视角宽度：从正上方拍平面图，先拿掉天花板、雾，还有本来会被天花板挡住的月光
+		{
+			Cast<ACameraActor>(Camera)->GetCameraComponent()->SetFieldOfView(FCString::Atof(*Parts[6]));
+			for (AActor* Actor : TActorRange<AActor>(GetWorld()))
+			{
+				if (Actor->ActorHasTag(TEXT("Roof")) || Actor->IsA<AExponentialHeightFog>())
+				{
+					Actor->SetActorHiddenInGame(true);
+				}
+				if (UExponentialHeightFogComponent* Fog = Actor->FindComponentByClass<UExponentialHeightFogComponent>())
+				{
+					Fog->SetVisibility(false);
+				}
+				if (UDirectionalLightComponent* Moon = Actor->FindComponentByClass<UDirectionalLightComponent>())
+				{
+					Moon->SetVisibility(false);
+				}
+			}
+		}
 		Player->SetViewTarget(Camera);
 		if (APawn* Pawn = Player->GetPawn())
 		{

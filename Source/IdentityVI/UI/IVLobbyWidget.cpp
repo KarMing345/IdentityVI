@@ -63,6 +63,10 @@ void UIVLobbyWidget::NativeOnInitialized()
 	BuildHeader(bHost);
 	BuildCards();
 	BuildActions(bHost);
+	if (bHost)
+	{
+		BuildMapPicker(*Page);	// 最后加，盖在其他东西上面
+	}
 	Refresh();
 	// 不用 NativeTick：窗口被挡住或最小化时它会停，按钮状态就不更新了
 	GetWorld()->GetTimerManager().SetTimer(RefreshTimer, this, &UIVLobbyWidget::Refresh, 0.2f, true);
@@ -84,6 +88,10 @@ void UIVLobbyWidget::BuildHeader(bool bHost)
 	};
 	IVUI::AddText(Tree, *Chip(TEXT("IconMoon"), IVUI::Lamp), TEXT("LOBBY"), 20, IVUI::TextColor, 0.f, true);
 	PlayersText = IVUI::AddText(Tree, *Chip(TEXT("IconUsers"), IVUI::Muted), FString(), 14, IVUI::TextColor, 0.f);
+	// 每个人都看得到这一局用哪张地图
+	UHorizontalBox* MapRow = Chip(TEXT("IconMap"), IVUI::Lamp);
+	MapText = IVUI::AddText(Tree, *MapRow, FString(), 14, IVUI::TextColor, 0.f, true);
+	IVUI::SetSpacing(*MapText, FMargin(0.f), false, VAlign_Center);
 	if (!bHost)
 	{
 		return;
@@ -197,6 +205,8 @@ void UIVLobbyWidget::BuildActions(bool bHost)
 			}
 		}, 0.f, TEXT("IconUsers"));
 		IVUI::SetSpacing(*CountButton, Gap);
+		MapButton = IVUI::AddButton(Tree, *Actions, TEXT("Change map"), IVUI::Raised, [this] { MapPicker->SetVisibility(ESlateVisibility::Visible); }, 0.f, TEXT("IconMap"));
+		IVUI::SetSpacing(*MapButton, Gap);
 	}
 	StatusText = IVUI::AddText(Tree, *Actions, FString(), 15, IVUI::TextColor, 0.f);
 	StatusText->SetJustification(ETextJustify::Right);
@@ -215,6 +225,37 @@ void UIVLobbyWidget::BuildActions(bool bHost)
 		StartButton = IVUI::AddButton(Tree, *Actions, TEXT("Start match"), IVUI::Lamp, [this] { GetPlayer()->ServerStartMatch(); }, 0.f, TEXT("IconPlay"), 17);
 		IVUI::SetSpacing(*StartButton, FMargin(10.f, 0.f, 0.f, 0.f));
 	}
+}
+
+void UIVLobbyWidget::BuildMapPicker(UOverlay& Page)
+{
+	UWidgetTree& Tree = *WidgetTree;
+	MapPicker = IVUI::AddModal(Tree, Page, TEXT("Choose the map"), 1500.f, [&](UVerticalBox& Box)
+	{
+		UHorizontalBox* Row = IVUI::AddRow(Tree, Box, 0.f);
+		for (int32 Index = 0; Index < IVMaps::Num; ++Index)
+		{
+			const IVMaps::FMapInfo& Map = IVMaps::All[Index];
+			FMapView& View = MapViews.AddDefaulted_GetRef();
+			UBorder* Card = IVUI::MakePanel(Tree, IVUI::Raised, FMargin(16.f), 18.f);
+			View.Card = Card;
+			Row->AddChild(Card);
+			IVUI::SetSpacing(*Card, FMargin(Index ? 8.f : 0.f, 0.f, Index < IVMaps::Num - 1 ? 8.f : 0.f, 0.f), true);
+			UVerticalBox* Column = Tree.ConstructWidget<UVerticalBox>();
+			Card->AddChild(Column);
+			UImage* Photo = IVUI::AddImage(Tree, *Column, Map.Picture, FVector2D(312.f, 195.f));
+			IVUI::SetSpacing(*Photo, FMargin(0.f, 0.f, 0.f, 12.f));
+			IVUI::AddText(Tree, *Column, Map.Name, 18, IVUI::TextColor, 6.f, true);
+			UTextBlock* Detail = IVUI::AddText(Tree, *Column, Map.Detail, 12, IVUI::Muted, 14.f);
+			Detail->SetAutoWrapText(true);
+			IVUI::SetSpacing(*Detail, FMargin(0.f, 0.f, 0.f, 14.f), true);
+			View.Button = IVUI::AddButton(Tree, *Column, TEXT("Play here"), IVUI::Lamp, [this, Index]
+			{
+				GetPlayer()->ServerSetMap(Index);
+				MapPicker->SetVisibility(ESlateVisibility::Collapsed);
+			}, 0.f);
+		}
+	});
 }
 
 void UIVLobbyWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
@@ -273,6 +314,18 @@ void UIVLobbyWidget::Refresh()
 
 	PlayersText->SetText(FText::FromString(FString::JoinBy(Lobby->PlayerArray, TEXT(",  "),
 		[](const APlayerState* Player) { return Player ? Player->GetPlayerName() : FString(); })));
+	if (Lobby->GetMapIndex() != ShownMap)
+	{
+		ShownMap = Lobby->GetMapIndex();
+		MapText->SetText(FText::FromString(IVMaps::All[ShownMap].Name));
+		for (int32 Index = 0; Index < MapViews.Num(); ++Index)
+		{
+			const bool bChosen = Index == ShownMap;
+			MapViews[Index].Card->SetBrush(FSlateRoundedBoxBrush(IVUI::Raised, 18.f, bChosen ? IVUI::Mint : IVUI::LineColor, bChosen ? 4.f : 2.f));
+			MapViews[Index].Button->SetLabel(bChosen ? TEXT("Selected") : TEXT("Play here"));
+			MapViews[Index].Button->SetLook(bChosen ? IVUI::Mint : IVUI::Lamp);
+		}
+	}
 	const FString Blocker = Lobby->GetStartBlocker();
 	StatusText->SetText(FText::FromString(!Blocker.IsEmpty() ? Blocker : StartButton ? FString(TEXT("Everyone is ready. You can start!")) : FString(TEXT("Everyone is ready. Waiting for the host to start."))));
 	StatusText->SetColorAndOpacity(FSlateColor(Blocker.IsEmpty() ? IVUI::Lamp : IVUI::TextColor));

@@ -60,6 +60,7 @@ private:
 	void TickCloseUp();
 	double NextCloseUp = 0.0;
 	int32 CloseUpIndex = 0;
+	int32 IntroShots = 0;
 	float CloseUpCarrySeconds = 0.f;
 	void AssignTestTeams(AIVGameState& Match) const;
 	void CheckSetup();
@@ -97,6 +98,7 @@ private:
 	bool bHitMidway = false;
 	bool bStruggleRight = false;
 	bool bWatchedTeacher = false;
+	int32 LoggedOutlines = -1;
 	bool bPrintsLogged = false;
 	bool bSeatedShot = false;
 	int32 LimpShots = 0;

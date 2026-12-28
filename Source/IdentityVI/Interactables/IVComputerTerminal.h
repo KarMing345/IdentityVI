@@ -4,10 +4,10 @@
 #include "Interactables/IVInteractable.h"
 #include "IVComputerTerminal.generated.h"
 
-/** 电脑。地图放 9 台，GameMode 每局启用 4 台。对应哪一位密码只有服务器知道。 */
 class UAudioComponent;
 class UPointLightComponent;
 
+/** 电脑。地图放 9 台，GameMode 每局启用 6 台，修好 4 台后剩下的自动关掉。 */
 UCLASS()
 class IDENTITYVI_API AIVComputerTerminal : public AIVInteractable
 {
@@ -21,7 +21,11 @@ public:
 	/** 仅服务器：未启用的电脑会隐藏并关闭碰撞。 */
 	void SetEnabledForMatch(bool bInEnabled);
 
-	UFUNCTION(BlueprintPure, Category = "IV") bool IsEnabledForMatch() const { return bEnabled; }
+	/** 仅服务器：密码已经齐了，不用再修。正在修的人会停下来；已经修好的不变。 */
+	void SwitchOff();
+
+	/** 还算数的电脑（包括修好的）；关掉以后不再标在画面和地图上。 */
+	UFUNCTION(BlueprintPure, Category = "IV") bool IsEnabledForMatch() const { return bEnabled && !bSwitchedOff; }
 	UFUNCTION(BlueprintPure, Category = "IV") bool IsCompleted() const { return bCompleted; }
 
 	virtual bool CanInteract(const AIVCharacterBase& Character) const override;
@@ -42,7 +46,7 @@ private:
 	/** 学生在附近能听到的主机风扇声。 */
 	UPROPERTY(VisibleAnywhere, Category = "IV") TObjectPtr<UAudioComponent> Fan;
 
-
 	UPROPERTY(ReplicatedUsing = OnRep_State) bool bEnabled = false;
+	UPROPERTY(ReplicatedUsing = OnRep_State) bool bSwitchedOff = false;
 	UPROPERTY(ReplicatedUsing = OnRep_State) bool bCompleted = false;
 };

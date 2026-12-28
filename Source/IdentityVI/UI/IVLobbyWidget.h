@@ -12,7 +12,9 @@ class UBorder;
 class UHorizontalBox;
 class UImage;
 class UIVButton;
+class UOverlay;
 class UTextBlock;
+class UWidget;
 
 /** 大厅：四个位置、准备、房主开始。每 0.2 秒按复制来的数据刷新，不自己保存状态。 */
 UCLASS()
@@ -41,12 +43,22 @@ private:
 	void BuildHeader(bool bHost);
 	void BuildCards();
 	void BuildActions(bool bHost);
+	/** 房主的选图窗口：四张从正上方拍的场景。 */
+	void BuildMapPicker(UOverlay& Page);
 	void Refresh();
 	AIVPlayerController* GetPlayer() const;
 	AIVPlayerState* GetOwnState() const;
 	AIVLobbyGameState* GetLobby() const;
 
+	struct FMapView
+	{
+		TWeakObjectPtr<UBorder> Card;
+		TWeakObjectPtr<UIVButton> Button;
+	};
+
 	TArray<FSlotView> Slots;
+	TArray<FMapView> MapViews;
+	int32 ShownMap = INDEX_NONE;
 	FTimerHandle RefreshTimer;
 	int32 SeenReady = 0;
 	float ShownSeconds = 0.f;
@@ -58,4 +70,7 @@ private:
 	UPROPERTY() TObjectPtr<UIVButton> ReadyButton;
 	UPROPERTY() TObjectPtr<UIVButton> StartButton;
 	UPROPERTY() TObjectPtr<UIVButton> CountButton;
+	UPROPERTY() TObjectPtr<UIVButton> MapButton;
+	UPROPERTY() TObjectPtr<UWidget> MapPicker;
+	UPROPERTY() TObjectPtr<UTextBlock> MapText;
 };

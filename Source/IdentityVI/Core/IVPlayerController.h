@@ -49,6 +49,10 @@ public:
 	UFUNCTION(Server, Reliable, BlueprintCallable, Category = "IV|Lobby")
 	void ServerSetRequiredPlayers(int32 Count);
 
+	/** 只有房主有效：选地图（IVMaps::All 的下标）。 */
+	UFUNCTION(Server, Reliable)
+	void ServerSetMap(int32 Index);
+
 	/** 对局中按 Esc / F10：显示或关闭"离开"菜单。 */
 	void ToggleLeaveMenu();
 

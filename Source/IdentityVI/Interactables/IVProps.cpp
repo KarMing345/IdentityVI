@@ -209,6 +209,13 @@ void AIVVent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeP
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AIVVent, bOpen);
+	DOREPLIFETIME(AIVVent, bAppeared);
+}
+
+void AIVVent::Appear()
+{
+	bAppeared = true;
+	RefreshVisual();
 }
 
 void AIVVent::SetOpen(bool bInOpen)
@@ -244,6 +251,8 @@ void AIVVent::OnInteractCompleted(const TArray<AIVCharacterBase*>& Participants)
 
 void AIVVent::RefreshVisual()
 {
+	SetActorHiddenInGame(!bAppeared);
+	SetActorEnableCollision(bAppeared);
 	SetAltVisual(bOpen);
 }
 

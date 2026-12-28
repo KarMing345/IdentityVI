@@ -44,6 +44,7 @@ private:
 	int32 JoinFailures = 0;
 	/** 三个进程共用：选位置并准备好。 */
 	void AddPickRole(const FString& Name, bool bTeacher);
+	bool CheckChosenMap();
 	void AddCheckMatch(const FString& Name, bool bTeacher);
 	void AddCheckBackInLobby(const FString& Name, bool bTeacher);
 	void Expect(bool bCondition, const FString& What);
@@ -65,6 +66,7 @@ private:
 
 	TArray<FStep> Steps;
 	int32 StepIndex = 0;
+	int32 ChosenMap = 0;
 	double StepStartTime = 0.0;
 	bool bActedThisStep = false;
 	bool bFailed = false;

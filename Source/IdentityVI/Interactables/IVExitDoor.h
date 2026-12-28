@@ -5,6 +5,7 @@
 #include "IVExitDoor.generated.h"
 
 class UBoxComponent;
+class UStaticMeshComponent;
 
 /** 出口门。学生按住鼠标左键占用键盘，再逐位输入数字；正确的数字会保留。 */
 UCLASS()
@@ -24,6 +25,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "IV") bool IsOpen() const { return bOpen; }
 	UFUNCTION(BlueprintPure, Category = "IV") bool IsLocked() const { return bLocked; }
 	const UBoxComponent* GetEscapeZone() const { return EscapeZone; }
+	/** 只在本机：描出门上密码机的边。数字和电脑一样：0 不亮，1 蓝，2 绿。 */
+	void SetKeypadOutline(int32 Color);
 	UFUNCTION(BlueprintPure, Category = "IV") int32 GetCorrectDigits() const { return CorrectDigits; }
 
 	virtual bool CanInteract(const AIVCharacterBase& Character) const override;
@@ -46,6 +49,9 @@ private:
 
 	/** 摆在门外侧，走进去即逃脱。 */
 	UPROPERTY(VisibleAnywhere, Category = "IV") TObjectPtr<UBoxComponent> EscapeZone;
+
+	/** 密码机是门模型的一部分，所以用一个同样大小、平时看不见的方块来描边。 */
+	UPROPERTY(VisibleAnywhere, Category = "IV") TObjectPtr<UStaticMeshComponent> KeypadOutline;
 
 	UPROPERTY(ReplicatedUsing = OnRep_State) bool bOpen = false;
 	UPROPERTY(ReplicatedUsing = OnRep_State) bool bLocked = false;

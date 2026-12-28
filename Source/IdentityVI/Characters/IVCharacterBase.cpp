@@ -8,8 +8,10 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/IVInteractionComponent.h"
 #include "Core/IVFeedback.h"
+#include "Core/IVGameState.h"
 #include "Core/IVSettings.h"
 #include "Data/IVMatchConfig.h"
+#include "CollisionQueryParams.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "EnhancedInputComponent.h"
@@ -69,6 +71,40 @@ void AIVCharacterBase::Tick(float DeltaSeconds)
 	{
 		EarlyPressUntil = 0.0;
 	}
+}
+
+// ---------------------------------------------------------------- 开场镜头
+
+bool AIVCharacterBase::IsInIntro() const
+{
+	const AIVGameState* Match = GetWorld()->GetGameState<AIVGameState>();
+	const float Time = Match ? Match->GetIntroTime() : -1.f;
+	return Time >= 0.f && Time < GetIntroSeconds();
+}
+
+void AIVCharacterBase::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
+{
+	Super::CalcCamera(DeltaTime, OutResult);
+	if (!IsInIntro())
+	{
+		return;
+	}
+	constexpr double Distance = 235.0;
+	constexpr double Pitch = -9.0;
+	const float Alpha = GetWorld()->GetGameState<AIVGameState>()->GetIntroTime() / GetIntroSeconds();
+	const FVector Focus = GetActorLocation() + FVector(0.0, 0.0, 22.0);
+	const FRotator Orbit(Pitch, GetActorRotation().Yaw + GetIntroTurn(Alpha), 0.0);
+	FVector Place = Focus - Orbit.Vector() * Distance;
+	FHitResult Hit;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(IVIntroCamera), false, this);
+	if (GetWorld()->SweepSingleByChannel(Hit, Focus, Place, FQuat::Identity, ECC_Camera, FCollisionShape::MakeSphere(14.f), Params))
+	{
+		Place = Hit.Location;
+	}
+	// 最后一小段滑回平时的镜头，接过去不会跳
+	const double Back = FMath::SmoothStep(0.86f, 1.f, Alpha);
+	OutResult.Location = FMath::Lerp(Place, OutResult.Location, Back);
+	OutResult.Rotation = FMath::Lerp(Orbit, Orbit + (OutResult.Rotation - Orbit).GetNormalized(), Back);
 }
 
 // ---------------------------------------------------------------- 翻越和推架子
@@ -237,6 +273,10 @@ void AIVCharacterBase::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
 
 void AIVCharacterBase::Move(const FInputActionValue& Value)
 {
+	if (IsInIntro())
+	{
+		return;	// 定身时推方向键仍会原地转身
+	}
 	const FVector2D Axis = Value.Get<FVector2D>();
 	const FRotationMatrix Yaw(FRotator(0.0, GetControlRotation().Yaw, 0.0));
 	AddMovementInput(Yaw.GetUnitAxis(EAxis::X), Axis.Y);
@@ -245,12 +285,23 @@ void AIVCharacterBase::Move(const FInputActionValue& Value)
 
 void AIVCharacterBase::Look(const FInputActionValue& Value)
 {
+	if (IsInIntro())
+	{
+		return;
+	}
 	const FVector2D Axis = Value.Get<FVector2D>() * UIVSettings::Get().MouseSpeed;
 	AddControllerYawInput(Axis.X);
 	AddControllerPitchInput(Axis.Y);
 }
 
-void AIVCharacterBase::CrouchPressed() { Crouch(); }
+void AIVCharacterBase::CrouchPressed()
+{
+	if (!IsInIntro())
+	{
+		Crouch();
+	}
+}
+
 void AIVCharacterBase::CrouchReleased() { UnCrouch(); }
 void AIVCharacterBase::PressInteract(EIVInteractKey Key)
 {

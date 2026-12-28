@@ -44,6 +44,7 @@ void AIVComputerTerminal::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AIVComputerTerminal, bEnabled);
+	DOREPLIFETIME(AIVComputerTerminal, bSwitchedOff);
 	DOREPLIFETIME(AIVComputerTerminal, bCompleted);
 }
 
@@ -51,6 +52,16 @@ void AIVComputerTerminal::SetEnabledForMatch(bool bInEnabled)
 {
 	bEnabled = bInEnabled;
 	OnRep_State();
+}
+
+void AIVComputerTerminal::SwitchOff()
+{
+	if (bEnabled && !bCompleted && !bSwitchedOff)
+	{
+		bSwitchedOff = true;
+		Interactable->RemoveAllParticipants();
+		OnRep_State();
+	}
 }
 
 void AIVComputerTerminal::OnRep_State()
@@ -64,9 +75,10 @@ void AIVComputerTerminal::RefreshVisual()
 	// 开场也要执行一次：未启用的电脑在客户端不会收到"状态改变"，否则会变成看不见的障碍物
 	SetActorHiddenInGame(!bEnabled);
 	SetActorEnableCollision(bEnabled);
-	SetMaterialByName(*Screen, bCompleted ? TEXT("ScreenDone") : TEXT("Screen"));
+	SetMaterialByName(*Screen, bSwitchedOff ? TEXT("Ink") : bCompleted ? TEXT("ScreenDone") : TEXT("Screen"));
+	ScreenLight->SetVisibility(!bSwitchedOff);
 	ScreenLight->SetLightColor(bCompleted ? FLinearColor(0.10f, 1.f, 0.30f) : FLinearColor(0.15f, 0.50f, 1.f));
-	if (bEnabled && !bCompleted)
+	if (IsEnabledForMatch() && !bCompleted)
 	{
 		if (!Fan->IsPlaying())
 		{
@@ -83,7 +95,7 @@ void AIVComputerTerminal::RefreshVisual()
 bool AIVComputerTerminal::CanInteract(const AIVCharacterBase& Character) const
 {
 	const AIVGameState* State = GetWorld()->GetGameState<AIVGameState>();
-	return bEnabled && !bCompleted && State && State->IsPlayPhase() && Character.IsA<AIVStudentCharacter>();
+	return IsEnabledForMatch() && !bCompleted && State && State->IsPlayPhase() && Character.IsA<AIVStudentCharacter>();
 }
 
 float AIVComputerTerminal::GetInteractSeconds(const AIVCharacterBase& Character) const

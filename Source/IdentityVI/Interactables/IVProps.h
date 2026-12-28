@@ -86,6 +86,9 @@ public:
 	/** 仅服务器。 */
 	void SetOpen(bool bInOpen);
 	bool IsOpen() const { return bOpen; }
+	/** 仅服务器：修好两台电脑后出现，这时还是关着的。 */
+	void Appear();
+	bool HasAppeared() const { return bAppeared; }
 
 	virtual bool CanInteract(const AIVCharacterBase& Character) const override;
 	virtual float GetInteractSeconds(const AIVCharacterBase& Character) const override;
@@ -97,5 +100,8 @@ protected:
 private:
 	UFUNCTION() void OnRep_Open();
 
+	UFUNCTION() void OnRep_Appeared() { RefreshVisual(); }
+
 	UPROPERTY(ReplicatedUsing = OnRep_Open) bool bOpen = false;
+	UPROPERTY(ReplicatedUsing = OnRep_Appeared) bool bAppeared = false;
 };

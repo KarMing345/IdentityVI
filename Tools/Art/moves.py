@@ -535,6 +535,52 @@ KICK_OUT = dict(T_STAND, root=(2, 1, -1), hip=(12, 0, 0), chest=(10, 0, 8), head
 clip("Kick", 0.9, keys((0, dict(T_STAND)), (0.3, KICK_READY), (0.44, KICK_OUT), (0.55, add(KICK_OUT, fr=(0, -2, -2))), (0.8, dict(T_STAND, root=(0, 0, -2))), (1, dict(T_STAND))))
 
 
+# ------------------------------------------------------------------ opening scene, one camera turn long (StudentIntroSeconds, TeacherIntroSeconds)
+SCARED = dict(root=(0, -1, -7), hip=(-7, 0, 0), chest=(-9, 0, 0), head=(-3, 0, 0), ar=(-7, 13, -8), al=(-7, 13, -6), er=(0.9, -0.5, -0.9), el=(0.9, -0.5, -0.9), fr=(-2, 0, 0), fl=(-2, 0, 0), kr=-0.12, kl=-0.12)
+GLANCES = keys((0, {}), (0.09, dict(head=(0, 0, 46), chest=(0, 0, 14))), (0.20, dict(head=(2, 4, 50), chest=(0, 0, 15))), (0.29, dict(head=(0, 0, -46), chest=(0, 0, -14))), (0.41, dict(head=(2, -4, -50), chest=(0, 0, -15))),
+               (0.49, dict(head=(0, 0, 44), chest=(0, 0, 15))), (0.57, dict(head=(1, 3, 48), chest=(0, 0, 15))), (0.65, dict(head=(0, 0, -48), chest=(0, 0, -16))), (0.76, dict(head=(2, -4, -50), chest=(0, 0, -15))), (0.86, dict(head=(6, 0, 20), chest=(0, 0, 4))), (1, {}))
+
+
+def trembling(t):
+    """Hunched, hands together at the chest, looking over one shoulder and then the other."""
+    look = GLANCES(t)
+    turn = look.get("chest", (0, 0, 0))[2] / 15
+    shake = wave(t, 45)
+    k = min(1, (1 - t) / 0.08)      # ready to run at the end
+    return mix(STAND, add(SCARED, head=np.array(look["head"]) + (0, 0.5 * shake, 0), chest=np.array(look["chest"]) + (0.7 * wave(t, 6), 0.4 * shake, 0), root=(1.8 * turn, 0, 0.7 * wave(t, 6)), hip=(0, 0, 4 * turn), ar=(0.35 * shake, 0, 0.3 * shake), al=(0.35 * shake, 0, -0.3 * shake)), k)
+
+
+clip("Intro", 4.5, trembling)
+
+# the record book is hidden meanwhile: the ruler lands on the open left hand
+PALM = dict(T_STAND, al=(-9, 17, -13), el=(1, -0.5, -0.8), hl=(0, 70, 0), ar=(3, 13, -9), er=(1, -0.6, -0.3), aim=(-1, 0.55, -0.06), chest=(1, 0, 3), head=(-3, 0, 0))
+RAISED = add(PALM, ar=(3, -1, 5), aim=(0.45, -0.2, 0.95), chest=(2, 0, -4), al=(0, 0, 1))
+SWING_AT = 5.0 / 7
+
+
+def threatening(t):
+    """Slap, slap, slap on the palm; then a long cut from the top to the bottom."""
+    if t >= SWING_AT:
+        return SWING((t - SWING_AT) / (1 - SWING_AT))
+    beats = 6
+    u = t / SWING_AT * beats
+    beat = u % 1
+    up = 1 - min(1, beat / 0.12) if beat < 0.12 else 0      # already on the way down when a beat starts
+    if beat > 0.30:
+        k = min(1, (beat - 0.30) / 0.45)
+        up = k * k * (3 - 2 * k)
+    hit = max(0, 1 - abs(beat - 0.14) / 0.12)
+    pose = mix(PALM, RAISED, up)
+    slow = u / beats
+    return add(pose, al=(0, 0, -2.2 * hit), ar=(0, 0, -1.5 * hit), head=(-1.5 * hit, 3 * wave(slow, 1.5), 14 * wave(slow, 1.5)), root=(1.2 * wave(slow, 1.5), 0, -0.4 * hit), pr=0)
+
+
+HIGH = dict(UPWARD, al=(9, 9, -16), hl=(0, 0, 0), ar=(12, -3, 24), aim=(0.15, -0.8, 0.9), chest=(15, 0, 8), root=(0, -4, 2))
+LOW = dict(DOWNWARD, al=(13, -4, -15), hl=(0, 0, 0), aim=(0, 1, -0.7), chest=(-26, 0, -12))
+SWING = keys((0, RAISED), (0.20, HIGH), (0.31, add(HIGH, chest=(3, 0, 2), ar=(0, -2, 1))), (0.375, LOW), (0.43, add(LOW, root=(0, 0, -1), chest=(-3, 0, 0))), (0.60, LOW), (0.86, T_STAND), (1, T_STAND))
+clip("Teacher_Intro", 7.0, threatening)
+
+
 if __name__ == "__main__":
     ONLY = [n for n in sys.argv[1:] if n in CLIPS]      # moves.py ClimbOver PushOver: just these
     CLIPS = {n: CLIPS[n] for n in ONLY} if ONLY else CLIPS

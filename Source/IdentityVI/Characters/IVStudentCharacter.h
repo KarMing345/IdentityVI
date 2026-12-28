@@ -53,6 +53,9 @@ public:
 
 protected:
 	virtual float GetBaseSpeed() const override;
+public:
+	virtual float GetIntroSeconds() const override;
+protected:
 
 	/** 动画、音效、特效在蓝图里做。 */
 	UFUNCTION(BlueprintImplementableEvent, Category = "IV")

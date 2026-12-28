@@ -27,7 +27,7 @@ for t in tasks:
         raise RuntimeError("ART UI missing " + t.destination_name)
     for key, value in (("compression_settings", unreal.TextureCompressionSettings.TC_EDITOR_ICON), ("lod_group", unreal.TextureGroup.TEXTUREGROUP_UI), ("srgb", True), ("never_stream", True),
                        # icons are drawn much smaller than they are, so they need mip levels to stay smooth
-                       ("mip_gen_settings", unreal.TextureMipGenSettings.TMGS_SIMPLE_AVERAGE if t.destination_name.startswith(("T_Icon", "T_Face", "T_Logo", "T_Circle", "T_Ring")) else unreal.TextureMipGenSettings.TMGS_NO_MIPMAPS),
+                       ("mip_gen_settings", unreal.TextureMipGenSettings.TMGS_SIMPLE_AVERAGE if t.destination_name.startswith(("T_Icon", "T_Face", "T_Logo", "T_Circle", "T_Ring", "T_Map")) else unreal.TextureMipGenSettings.TMGS_NO_MIPMAPS),
                        ("address_x", unreal.TextureAddress.TA_CLAMP), ("address_y", unreal.TextureAddress.TA_CLAMP)):
         texture.set_editor_property(key, value)
     EAL.save_loaded_asset(texture)

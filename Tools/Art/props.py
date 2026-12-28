@@ -572,12 +572,63 @@ def architecture():
         save(f"SM_Floor_{n}", [box(x, y, -5, sx + 40, sy + 40, 10, "Terrazzo" if n == 6 else "Parquet", WHITE, 0.05)], ao=0, folder="Building")
     save("SM_Column", [box(0, 0, H / 2, 44, 44, H, "Paint", OFFWHITE, 1.5), box(0, 0, 55, 46, 46, 90, "Paint", MINT, 1.5), box(0, 0, 5.5, 47, 47, 11, "Gloss", (0.30, 0.33, 0.38), 0.8)], ao=0.3)
 
+def plan_walls(key):
+    """Walls and floor of one of the four plans in plans.py, as SM_Map<key>_*."""
+    import plans
+    p, i = plans.PLANS[key](), 0
+    runs = [(v, f, a, b, ex, [], win, side) for v, f, a, b, ex, side, win in plans.outer(p)]
+    for v, f, a, b, gaps, kind in p.runs:
+        if kind == "wall":
+            runs.append((v, f * 100, a * 100, b * 100, [g * 100 for g, k in gaps if k != "W"], [g * 100 for g, k in gaps if k == "W"], [], 0))
+    for vertical, fixed, start, end, doors, vaults, windows, side in runs:
+        # long walls in pieces, cut where nothing is built in
+        cuts, busy = [start], doors + vaults + windows
+        for n in range(1, round((end - start) / 1500)):
+            want = start + n * 1500
+            free = [c for c in range(int(want) - 500, int(want) + 501, 20) if all(abs(c - o) > 175 for o in busy)]
+            if free:
+                cuts.append(min(free, key=lambda c: abs(c - want)))
+        for a, b in zip(cuts, cuts[1:] + [end]):
+            pieces = []
+            for face in ((side,) if side else (1, -1)):
+                inside = [[o for o in places if a <= o <= b] for places in (windows, doors, vaults)]
+                parts = list(_flat(wall_face(a, b, *inside, 30 if side else 10, face, L.EXIT_HALF if side else L.INNER_DOOR_HALF)))
+                for q in parts:
+                    if vertical:
+                        q.move(x=10) if face > 0 else q.scale(x=-1).move(x=-10)
+                        q.move(x=fixed)
+                    else:
+                        x, y = q.v[:, 0].copy(), q.v[:, 1].copy()
+                        q.v[:, 0], q.v[:, 1] = y, x + 10
+                        q.f = [f[::-1] for f in q.f]
+                        if face < 0:
+                            q.scale(y=-1)
+                        q.move(y=fixed)
+                pieces += parts
+            save(f"SM_Map{key}_Wall_{i:02}", pieces, ao=0.6, ao_distance=22)
+            i += 1
+    stone = {"A": [(22, 15, 38, 30)], "B": [(0, 0, 60, 5), (0, 14, 60, 17.6), (0, 27.6, 60, 31), (0, 40, 60, 45)], "C": [(0, 20, 60, 25)], "D": [(20, 0, 40, 45)]}[key]
+    floor = [box(L.WIDTH / 2, L.DEPTH / 2, -5, L.WIDTH + 40, L.DEPTH + 40, 10, "Parquet", WHITE, 0.05)]
+    floor += [box((a + c) * 50, (b + d) * 50, -4.8, (c - a) * 100, (d - b) * 100, 10, "Terrazzo", WHITE, 0.05) for a, b, c, d in stone]
+    save(f"SM_Map{key}_Floor", floor, ao=0)
+
+
+PLAN_SHELVES = (100, 140, 190, 240)     # short pieces beside the gaps; the longer ones come from L.SHELVES
+
+
 def main():
     L.check()
     job = sys.argv[sys.argv.index("--") + 1] if "--" in sys.argv else "all"
     if job in ("all", "building"):
         architecture()
     if job == "building":
+        return
+    for key in "ABCD":
+        if job in ("all", "plan" + key):
+            plan_walls(key)
+    for length in PLAN_SHELVES if job in ("all", "planshelves") else []:
+        shelf(length, 250, seed=length + 250)
+    if job.startswith("plan"):
         return
     for x, y, sx, sy, h in L.SHELVES if job in ("all", "shelves") else []:
         key = (max(sx, sy), h)

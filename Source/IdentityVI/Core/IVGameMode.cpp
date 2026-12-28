@@ -4,6 +4,7 @@
 #include "Characters/IVTeacherCharacter.h"
 #include "Components/IVStudentStatusComponent.h"
 #include "Core/IVGameState.h"
+#include "Core/IVMaps.h"
 #include "Core/IVPlayerController.h"
 #include "Core/IVPlayerState.h"
 #include "Data/IVMatchConfig.h"
@@ -34,6 +35,7 @@ void AIVGameMode::InitGame(const FString& MapName, const FString& Options, FStri
 	// 由大厅的人数设置传入；直接打开地图测试时也可以手动加
 	RequiredPlayers = FMath::Max(1, UGameplayStatics::GetIntOption(Options, TEXT("DevPlayers"), RequiredPlayers));
 	bFromLobby = UGameplayStatics::HasOption(Options, TEXT("FromLobby"));
+	MapIndex = UGameplayStatics::GetIntOption(Options, IVMaps::Option, IVMaps::Default);
 	if (!bFromLobby)
 	{
 		if (const int32 Players = IVEditorPlay::PlayerCount(GetWorld()))
@@ -92,16 +94,17 @@ void AIVGameMode::HandleMatchHasStarted()
 	SelectTerminals();
 	UsedPlayerStarts.Reset();	// 登录时引擎已替每人选过一次（那时还没分阵营），不能算数
 
-	const UIVMatchConfig& Config = UIVMatchConfig::Get(this);
+	GetIVGameState()->StartIntro();
 	GetIVGameState()->SetPhase(EIVMatchPhase::Preparing);
 
 	Super::HandleMatchHasStarted();
 
-	if (AIVTeacherCharacter* Teacher = GetTeacher())
+	// 每个人看完自己的开场镜头才能动；学生的短，所以会先跑
+	for (AIVCharacterBase* Character : TActorRange<AIVCharacterBase>(GetWorld()))
 	{
-		Teacher->ApplySpeedModifier(0.f, Config.PrepareSeconds);
+		Character->ApplySpeedModifier(0.f, Character->GetIntroSeconds());
 	}
-	GetWorldTimerManager().SetTimer(PhaseTimer, this, &AIVGameMode::BeginDecoding, Config.PrepareSeconds, false);
+	GetWorldTimerManager().SetTimer(PhaseTimer, this, &AIVGameMode::BeginDecoding, UIVMatchConfig::Get(this).StudentIntroSeconds, false);
 }
 
 void AIVGameMode::BeginDecoding()
@@ -156,7 +159,7 @@ void AIVGameMode::AssignMissingTeams()
 
 void AIVGameMode::GeneratePassword()
 {
-	const int32 Length = UIVMatchConfig::Get(this).TerminalCount;
+	const int32 Length = UIVMatchConfig::Get(this).TerminalsNeeded;
 	Password.Reset(Length);
 	for (int32 Index = 0; Index < Length; ++Index)
 	{
@@ -259,17 +262,19 @@ AActor* AIVGameMode::ChoosePlayerStart_Implementation(AController* Player)
 
 void AIVGameMode::HandleTerminalCompleted(const AIVComputerTerminal* Terminal, const TArray<AIVPlayerState*>& Contributors)
 {
-	const int32 Index = ActiveTerminals.IndexOfByKey(Terminal);
+	// 修好哪台都一样，每次给出下一位
+	AIVGameState* State = GetIVGameState();
+	const int32 Index = State->GetTerminalsCompleted();
 	if (!Password.IsValidIndex(Index))
 	{
 		return;
 	}
 	for (APlayerState* Player : GameState->PlayerArray)
 	{
-		AIVPlayerState* State = Cast<AIVPlayerState>(Player);
-		if (State && State->GetTeam() == EIVTeam::Student)
+		AIVPlayerState* Student = Cast<AIVPlayerState>(Player);
+		if (Student && Student->GetTeam() == EIVTeam::Student)
 		{
-			State->RevealDigit(Index, Password[Index]);
+			Student->RevealDigit(Index, Password[Index]);
 		}
 	}
 	for (AIVPlayerState* Contributor : Contributors)
@@ -277,11 +282,25 @@ void AIVGameMode::HandleTerminalCompleted(const AIVComputerTerminal* Terminal, c
 		++Contributor->EditStats().TerminalsCompleted;
 	}
 
-	AIVGameState* State = GetIVGameState();
 	State->AddCompletedTerminal();
-	if (State->GetPhase() == EIVMatchPhase::Decoding && State->GetTerminalsCompleted() >= UIVMatchConfig::Get(this).MinDigitsToAttempt)
+	const UIVMatchConfig& Config = UIVMatchConfig::Get(this);
+	if (State->GetTerminalsCompleted() >= Config.TerminalsNeeded)
 	{
-		State->SetBellEndTime(State->GetServerWorldTimeSeconds() + UIVMatchConfig::Get(this).BellSeconds);
+		for (AIVComputerTerminal* Other : ActiveTerminals)
+		{
+			Other->SwitchOff();	// 已经修好的不受影响
+		}
+	}
+	if (State->GetTerminalsCompleted() >= Config.VentMinTerminals)
+	{
+		for (AIVVent* Vent : TActorRange<AIVVent>(GetWorld()))
+		{
+			Vent->Appear();
+		}
+	}
+	if (State->GetPhase() == EIVMatchPhase::Decoding && State->GetTerminalsCompleted() >= Config.MinDigitsToAttempt)
+	{
+		State->SetBellEndTime(State->GetServerWorldTimeSeconds() + Config.BellSeconds);
 		State->SetPhase(EIVMatchPhase::ExitPowered);
 	}
 }
@@ -422,7 +441,7 @@ void AIVGameMode::ReturnToLobby()
 {
 	if (FPackageName::DoesPackageExist(LobbyMapPath))
 	{
-		GetWorld()->ServerTravel(FString::Printf(TEXT("%s?listen?DevPlayers=%d"), *LobbyMapPath, RequiredPlayers));
+		GetWorld()->ServerTravel(FString::Printf(TEXT("%s?listen?DevPlayers=%d?%s=%d"), *LobbyMapPath, RequiredPlayers, IVMaps::Option, MapIndex));
 	}
 	else
 	{

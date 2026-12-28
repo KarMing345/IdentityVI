@@ -6,6 +6,7 @@
 #include "Characters/IVStudentCharacter.h"
 #include "Characters/IVTeacherCharacter.h"
 #include "Components/BoxComponent.h"
+#include "Components/MeshComponent.h"
 #include "Components/IVAbilityComponent.h"
 #include "Components/IVCalibrationComponent.h"
 #include "Components/IVInteractableComponent.h"
@@ -121,7 +122,11 @@ void UIVSmokeTest::ApplyFastConfig(const AIVGameState& Match) const
 {
 	// 只改本进程内存里的数值，让整局在一分钟内跑完
 	UIVMatchConfig& Config = const_cast<UIVMatchConfig&>(UIVMatchConfig::Get(&Match));
-	Config.PrepareSeconds = 2.f;
+	if (!FParse::Param(FCommandLine::Get(), TEXT("IVCloseUp")))	// 拍动作时看完整的开场
+	{
+		Config.StudentIntroSeconds = 1.5f;
+		Config.TeacherIntroSeconds = 2.5f;
+	}
 	Config.DecodeSeconds = 2.f;
 	Config.SecondsPerDigit = 0.4f;
 	Config.WrongDigitLockSeconds = 1.f;
@@ -148,7 +153,7 @@ void UIVSmokeTest::TickAutopilot(AIVPlayerController& Player)
 	}
 
 	AIVTeacherCharacter* OwnTeacher = Cast<AIVTeacherCharacter>(Character);
-	if (OwnTeacher && OwnTeacher->GetCarriedStudent() && FParse::Param(FCommandLine::Get(), TEXT("IVCloseUp")))
+	if (OwnTeacher && OwnTeacher->HasAuthority() && OwnTeacher->GetCarriedStudent() && FParse::Param(FCommandLine::Get(), TEXT("IVCloseUp")))
 	{
 		if (CloseUpCarrySeconds < 1.8f)
 		{
@@ -251,6 +256,11 @@ void UIVSmokeTest::TickServer(AIVGameState& Match)
 				Finish(TEXT("scenario setup"));
 				return;
 			}
+			// 学生先能动，老师要等自己的开场播完
+			Expect(!Teacher->CanAct(), TEXT("the teacher is still in the opening scene"));
+			Steps.Insert({ TEXT("the teacher can move after the opening scene"), [] {}, [this] { return Teacher->CanAct() && !Teacher->IsInIntro(); } }, 0);
+			Steps.Insert({ TEXT("students can move before the teacher"), [] {},
+				[this] { return !Teacher->CanAct() && !Students.ContainsByPredicate([](const AIVStudentCharacter* Student) { return !Student->CanAct(); }); } }, 0);
 			StepIndex = 0;
 			StepStartTime = Now;
 			Steps[0].Enter();
@@ -305,12 +315,12 @@ void UIVSmokeTest::CheckSetup()
 	FParse::Value(FCommandLine::Get(), TEXT("IVStudents="), WantedStudents);
 	Expect(Students.Num() == WantedStudents, FString::Printf(TEXT("%d students spawned"), WantedStudents));
 	Expect(Chair && Door, TEXT("map has a chair and a door"));
-	Expect(Terminals.Num() == 4, TEXT("four terminals enabled"));
+	Expect(Terminals.Num() == 6, TEXT("six terminals enabled"));
 	for (int32 A = 0; A < Terminals.Num(); ++A)
 	{
 		for (int32 B = A + 1; B < Terminals.Num(); ++B)
 		{
-			Expect(Terminals[A]->GetDistanceTo(Terminals[B]) >= 1500.f, FString::Printf(TEXT("terminals %d and %d are 15 m apart"), A, B));
+			Expect(Terminals[A]->GetDistanceTo(Terminals[B]) >= 1400.f, FString::Printf(TEXT("terminals %d and %d are 14 m apart"), A, B));
 		}
 	}
 	for (int32 A = 0; A < Students.Num(); ++A)
@@ -363,7 +373,8 @@ void UIVSmokeTest::BuildSteps()
 		},
 		[=] { return StateOf(A) == EIVStudentState::Healthy; } });
 
-	for (int32 Index = 0; Index < Terminals.Num(); ++Index)
+	const int32 Needed = UIVMatchConfig::Get(this).TerminalsNeeded;
+	for (int32 Index = 0; Index < Needed; ++Index)
 	{
 		AIVComputerTerminal* Terminal = Terminals[Index];
 		Steps.Add({ FString::Printf(TEXT("decode terminal %d"), Index + 1),
@@ -381,10 +392,24 @@ void UIVSmokeTest::BuildSteps()
 				PlaceNear(Teacher, Farthest->GetActorLocation(), 130.0);
 				PlaceNear(A, Terminal->GetActorLocation(), 130.0);
 				PlaceNear(B, Terminal->GetActorLocation(), 130.0);
+				if (Index == Needed - 1 && Students.Num() > 2)
+				{
+					PlaceNear(Students[2], Terminals[Needed]->GetActorLocation(), 130.0);	// 一个人慢，会修到一半被关掉
+				}
 			},
 			[=] { return Terminal->IsCompleted() && Match->GetTerminalsCompleted() == Index + 1; } });
 	}
 
+	Steps.Add({ TEXT("the other computers switch off"), [] {},
+		[=, this]
+		{
+			bool bAllOff = true;
+			for (int32 Index = Needed; Index < Terminals.Num(); ++Index)
+			{
+				bAllOff &= !Terminals[Index]->IsEnabledForMatch() && !Terminals[Index]->IsCompleted() && !Terminals[Index]->IsHidden();
+			}
+			return bAllOff && (Students.Num() < 3 || (!Students[2]->GetInteraction()->GetActiveTarget() && Terminals[Needed]->GetInteractable()->GetProgress() > 0.f));
+		} });
 	Steps.Add({ TEXT("bell rings and the teacher speeds up"), [] {},
 		[=, this]
 		{
@@ -521,14 +546,24 @@ void UIVSmokeTest::BuildMechanicsSteps()
 			return Scholar->GetAbilities()->GetCooldownRemaining(0) > 0.f
 				&& FMath::IsNearlyEqual(Scholar->GetCalibration()->GetZoneSize(), Config().CalibrationZoneSize * 2.f, 0.001f);
 		} });
-	Steps.Add({ TEXT("two terminals finish"),
+	const auto CountVents = [this](bool bAppeared)
+	{
+		int32 Count = 0;
+		for (const AIVVent* Vent : TActorRange<AIVVent>(GetWorld()))
+		{
+			Count += Vent->HasAppeared() == bAppeared && Vent->IsHidden() != bAppeared ? 1 : 0;
+		}
+		return Count;
+	};
+	Expect(CountVents(false) == 3, TEXT("vents are hidden at the start"));
+	Steps.Add({ TEXT("two terminals finish, closed vents appear"),
 		[=, this]
 		{
 			Config().DecodeSeconds = 1.f;
 			PlaceNear(Monitor, Second->GetActorLocation(), 130.0);
 			GiveOrders(TEXT("Scholar=Interact,CalibPerfect;Monitor=Interact,CalibPerfect"));
 		},
-		[=] { return Terminal->IsCompleted() && Second->IsCompleted() && !OpenVent(); } });
+		[=] { return Terminal->IsCompleted() && Second->IsCompleted() && CountVents(true) == 3 && !OpenVent(); } });
 
 	Steps.Add({ TEXT("running fills noise and reveals the runner"),
 		[=, this]
@@ -916,6 +951,19 @@ void UIVSmokeTest::TickOrders(AIVPlayerController& Player)
 		bPrintsLogged = true;
 		UE_LOG(LogIV, Display, TEXT("SMOKE LOCAL footprints are visible"));
 	}
+	int32 Outlines = 0;
+	int32 OpenComputers = 0;
+	for (const AIVComputerTerminal* Terminal : TActorRange<AIVComputerTerminal>(GetWorld()))
+	{
+		const UPrimitiveComponent* Body = Terminal->FindComponentByClass<UMeshComponent>();
+		Outlines += Body && Body->bRenderCustomDepth && Body->CustomDepthStencilValue == 1;
+		OpenComputers += Terminal->IsEnabledForMatch() && !Terminal->IsCompleted();
+	}
+	if (Outlines != LoggedOutlines)
+	{
+		LoggedOutlines = Outlines;
+		UE_LOG(LogIV, Display, TEXT("SMOKE LOCAL %s sees %d of %d computers outlined"), Own->GetTeam() == EIVTeam::Teacher ? TEXT("teacher") : TEXT("student"), Outlines, OpenComputers);
+	}
 	// 每台电脑自己确认：被抱着时看老师，放开后看自己
 	const bool bCarried = Own->GetStudentState() == EIVStudentState::Carried;
 	if (bCarried && !bWatchedTeacher && Cast<AIVTeacherCharacter>(Player.GetViewTarget()))
@@ -1136,6 +1184,16 @@ void UIVSmokeTest::TickCloseUp()
 {
 	static const bool bWanted = FParse::Param(FCommandLine::Get(), TEXT("IVCloseUp"));
 	const double Now = GetWorld()->GetTimeSeconds();
+	const AIVCharacterBase* Own = GetWorld()->GetFirstPlayerController()->GetPawn<AIVCharacterBase>();
+	if (bWanted && Own && Own->IsInIntro())
+	{
+		if (Now >= NextCloseUp)
+		{
+			Shot(FString::Printf(TEXT("intro_%02d"), IntroShots++));	// 开场镜头，用玩家自己的画面
+			NextCloseUp = Now + 0.3;
+		}
+		return;
+	}
 	if (!bWanted || !IsValid(Teacher) || Students.IsEmpty() || !IsValid(Students[0]))
 	{
 		return;
@@ -1143,7 +1201,15 @@ void UIVSmokeTest::TickCloseUp()
 	if (Teacher->GetCarriedStudent() && CloseUpCarrySeconds < 1.8f)
 	{
 		CloseUpCarrySeconds += GetWorld()->GetDeltaSeconds();
-		Teacher->AddMovementInput(FRotator(0.0, CloseUpCarrySeconds * 200.0, 0.0).Vector());
+		if (CloseUpCarrySeconds < 1.8f)
+		{
+			Teacher->AddMovementInput(FRotator(0.0, CloseUpCarrySeconds * 200.0, 0.0).Vector());
+		}
+		else	// 绕完圈停下来，放回椅子旁边，不然会滑到够不着椅子
+		{
+			Teacher->GetCharacterMovement()->StopMovementImmediately();
+			PlaceNear(Teacher, Chair->GetActorLocation(), 130.0);
+		}
 	}
 	if (Now < NextCloseUp)
 	{
@@ -1168,8 +1234,14 @@ void UIVSmokeTest::TickCloseUp()
 			Camera->Tags.Add(TEXT("CloseUp"));
 			Camera->GetCameraComponent()->bConstrainAspectRatio = false;
 		}
-		const FVector Focus = Target->GetActorLocation();
-		const FVector Place = Focus + Target->GetActorForwardVector() * 190.0 + Target->GetActorRightVector() * 190.0 + FVector(0.0, 0.0, 60.0);
+		FVector Focus = Target->GetActorLocation();
+		FVector Place = Focus + Target->GetActorForwardVector() * 190.0 + Target->GetActorRightVector() * 190.0 + FVector(0.0, 0.0, 60.0);
+		if (GetWorld()->GetGameState<AIVGameState>()->GetPhase() == EIVMatchPhase::ExitPowered)
+		{
+			// 通电后拍大门的密码机：一张近的，一张远的
+			Focus = Door->GetActorTransform().TransformPosition(FVector(-16.0, 176.0, 140.0));
+			Place = Door->GetActorTransform().TransformPosition((CloseUpIndex / 2) % 2 == 0 ? FVector(-170.0, 130.0, 165.0) : FVector(-650.0, 0.0, 190.0));
+		}
 		Camera->SetActorLocationAndRotation(Place, (Focus - FVector(0.0, 0.0, 15.0) - Place).Rotation());
 		GetWorld()->GetFirstPlayerController()->SetViewTarget(Camera);
 	}

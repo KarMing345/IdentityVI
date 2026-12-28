@@ -106,10 +106,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIVEditorPlayTest, "IdentityVI.Editor.Multiplay
 bool FIVEditorPlayTest::RunTest(const FString& Parameters)
 {
 	const FString Map = GEditor->GetEditorWorldContext().World()->GetName();
-	const bool bDirect = Map == TEXT("L_Library");
+	const bool bDirect = Map.StartsWith(TEXT("L_Library"));
 	if (GEditor->IsPlaySessionInProgress() || (!bDirect && Map != TEXT("L_MainMenu")))
 	{
-		AddError(TEXT("Open L_MainMenu or L_Library and stop PIE before running this test."));
+		AddError(TEXT("Open L_MainMenu or one of the L_Library maps and stop PIE before running this test."));
 		return false;
 	}
 	FRequestPlaySessionParams Request;

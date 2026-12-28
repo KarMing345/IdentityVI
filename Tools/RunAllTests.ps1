@@ -5,9 +5,10 @@ param([switch]$Packaged, [string[]]$Only)
 $scenarios = [ordered]@{
 	Mechanics       = '-Mechanics -Render -Port 7801'
 	MechanicsClient = '-Mechanics -ClientTeacher -Render -Port 7811'
-	Full4           = '-Players 4 -ClientTeacher -Render -Port 7821'
-	Full3           = '-Port 7831'
-	TeacherWins     = '-TeacherWins -ClientTeacher -Port 7841'
+	Full4           = '-Players 4 -ClientTeacher -Render -Port 7821 -Map L_Library_A'
+	Full3           = '-Port 7831 -Map L_Library_B'
+	TeacherWins     = '-TeacherWins -ClientTeacher -Port 7841 -Map L_Library_C'
+	NineRooms       = '-Players 4 -Port 7861 -Map L_Library_D'
 }
 $perProcess = if ($Packaged) { 0.45 } else { 1.3 }
 $jobs = @()

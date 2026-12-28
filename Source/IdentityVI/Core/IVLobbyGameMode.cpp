@@ -21,7 +21,8 @@ AIVLobbyGameMode::AIVLobbyGameMode()
 void AIVLobbyGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
 {
 	Super::InitGame(MapName, Options, ErrorMessage);
-	// 从对局返回时，沿用上一局的人数设置
+	// 从对局返回时，沿用上一局的人数和地图
+	InitialMap = UGameplayStatics::GetIntOption(Options, IVMaps::Option, IVMaps::Default);
 	const int32 Players = IVEditorPlay::PlayerCount(GetWorld());
 	InitialRequiredPlayers = UGameplayStatics::GetIntOption(Options, TEXT("DevPlayers"), Players ? Players : AIVLobbyGameState::MaxPlayers);
 }
@@ -30,6 +31,7 @@ void AIVLobbyGameMode::InitGameState()
 {
 	Super::InitGameState();
 	GetLobbyState()->SetRequiredPlayers(InitialRequiredPlayers);
+	GetLobbyState()->SetMapIndex(InitialMap);
 }
 
 AIVLobbyGameState* AIVLobbyGameMode::GetLobbyState() const
@@ -77,6 +79,14 @@ void AIVLobbyGameMode::HandleSetRequiredPlayers(int32 Count)
 	}
 }
 
+void AIVLobbyGameMode::HandleSetMap(int32 Index)
+{
+	if (!bStarting)
+	{
+		GetLobbyState()->SetMapIndex(Index);
+	}
+}
+
 bool AIVLobbyGameMode::TryStartMatch()
 {
 	const AIVLobbyGameState* Lobby = GetLobbyState();
@@ -84,6 +94,7 @@ bool AIVLobbyGameMode::TryStartMatch()
 	{
 		return false;
 	}
-	bStarting = GetWorld()->ServerTravel(FString::Printf(TEXT("%s?listen?FromLobby?DevPlayers=%d"), *MatchMapPath, Lobby->GetRequiredPlayers()));
+	bStarting = GetWorld()->ServerTravel(FString::Printf(TEXT("%s?listen?FromLobby?DevPlayers=%d?%s=%d"),
+		IVMaps::All[Lobby->GetMapIndex()].Path, Lobby->GetRequiredPlayers(), IVMaps::Option, Lobby->GetMapIndex()));
 	return bStarting;
 }

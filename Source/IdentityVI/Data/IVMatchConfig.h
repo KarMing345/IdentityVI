@@ -19,13 +19,17 @@ public:
 	static const UIVMatchConfig& Get(const UObject* WorldContext);
 
 	// ---- 对局 ----
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Match") float PrepareSeconds = 10.f;
+	/** 开场镜头绕角色一圈的时间，结束后马上能动。老师的长一点，学生先跑。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Match") float StudentIntroSeconds = 4.5f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Match") float TeacherIntroSeconds = 7.f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Match") float MatchSeconds = 720.f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Match") float ResultSeconds = 15.f;
 
 	// ---- 电脑 ----
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Terminal") int32 TerminalCount = 4;
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Terminal") float TerminalMinDistance = 1500.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Terminal") int32 TerminalCount = 6;
+	/** 修好几台就够，也是密码的位数；够了以后，剩下的电脑自动关掉。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Terminal") int32 TerminalsNeeded = 4;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Terminal") float TerminalMinDistance = 1400.f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Terminal") float DecodeSeconds = 80.f;
 	/** 同修人数 1、2、3 时，每个人的效率。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Terminal") TArray<float> CoopEfficiency = { 1.f, 0.8f, 0.7f };
@@ -43,12 +47,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Calibration") float CalibrationRevealSeconds = 4.f;
 
 	// ---- 出口 ----
-	/** 集齐多少位密码后键盘通电。改成比电脑少 1 即允许学生猜最后一位（见 GDD 第 11 节）。 */
+	/** 集齐多少位密码后键盘通电。改成比 TerminalsNeeded 少 1 即允许学生猜最后一位（见 GDD 第 11 节）。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Exit") int32 MinDigitsToAttempt = 4;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Exit") float SecondsPerDigit = 2.5f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Exit") float WrongDigitLockSeconds = 3.f;
 	/** 0 = 按一次 E 立刻逃脱。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Exit") float VentEscapeSeconds = 0.f;
+	/** 修好几台后通风口出现（关着）；只剩一名学生时才打开。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Exit") int32 VentMinTerminals = 2;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Exit") float VentCloseSeconds = 2.f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Exit") float VentReopenSeconds = 30.f;
@@ -65,7 +70,7 @@ public:
 	/** 被抱着时，左右轮流按 A / D 每一下增加的挣脱进度；不按也会在 StruggleSeconds 后挣脱。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Student") float StruggleTapGain = 0.01f;
 	/** 学生挣脱后，老师僵直多久。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Student") float StruggleStaggerSeconds = 1.5f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Student") float StruggleStaggerSeconds = 2.5f;
 	/** 倒地后静止不动，从 0 自我恢复到上限所需的时间。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Student") float SelfRecoverSeconds = 30.f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Student") float SelfRecoverMax = 0.9f;

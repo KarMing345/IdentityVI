@@ -6,7 +6,9 @@
 #include "IVMatchHUD.generated.h"
 
 class AIVCharacterBase;
+class AIVComputerTerminal;
 class AIVDetentionChair;
+class APostProcessVolume;
 class AIVFootprints;
 class AIVGameState;
 class AIVPlayerState;
@@ -72,11 +74,12 @@ private:
 	void DrawSlowed(const AIVStudentCharacter* Own);
 	/** 镜头和这个点之间没有墙，画出来不会泄露位置。 */
 	bool IsInSight(const FVector& Location, const AActor* Ignored) const;
-	void DrawIntro(const AIVPlayerState& Own);
+	/** 开场镜头：黑幕拉开，下面一张角色卡。返回 true = 还在播，其他东西先不画。 */
+	bool DrawIntro(const AIVGameState& Match, const AIVPlayerState& Own, const AIVCharacterBase* Character);
 	void DrawSpectating(const AIVPlayerState& Own);
 	void DrawTeacherMarkers();
-	/** 学生：最近的电脑一直指路，其他的在视野里才显示。 */
-	void DrawComputerMarkers(const AIVCharacterBase* Character);
+	/** 隔着墙也看得到的电脑边缘。学生只有最近的一台，老师是全部；Viewer 为空 = 全部关掉。 */
+	void UpdateComputers(const AActor* Viewer, bool bTeacher);
 	/** 老师靠近时，标出附近能翻的柜台和能推的书车。 */
 	void DrawEscapeMarkers(const AIVStudentCharacter& Student);
 	/** 平时是右边的小地图；按住 Tab 放大到画面中间。 */
@@ -118,6 +121,7 @@ private:
 
 	EIVMatchPhase SeenPhase = EIVMatchPhase::WaitingForPlayers;
 	double PhaseTime = 0.0;
+	float SeenIntro = -1.f;
 	int32 SeenTerminals = 0;
 	int32 SeenEscaped = 0;
 	int32 SeenHits = 0;
@@ -145,6 +149,9 @@ private:
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> FarChairGlow;
 	/** 正在发光的椅子。 */
 	TArray<TWeakObjectPtr<AIVDetentionChair>> GlowingChairs;
+	/** 只在自己画面上生效的描边（M_Outline）。 */
+	UPROPERTY() TObjectPtr<APostProcessVolume> OutlineEffect;
+	TWeakObjectPtr<const AIVComputerTerminal> NearComputer;
 	UPROPERTY() TObjectPtr<AIVFootprints> Footprints;
 	TWeakObjectPtr<AActor> Highlighted;
 	TArray<TWeakObjectPtr<UMeshComponent>> HighlightedMeshes;

@@ -6,9 +6,10 @@
 # -Packaged      : test the packaged game in D:\UE\IdentityVI_Build instead of the editor build (much less memory).
 # -Render        : show the host window and save a screenshot after every step (packaged or editor).
 # -CloseUp       : with -Render, film the teacher and the first student from the side to check their movements.
+# -Map           : which map, L_Library or L_Library_A to L_Library_D.
 # -Port          : use different ports to run several tests at once.
 param([switch]$ClientTeacher, [switch]$TeacherWins, [switch]$Mechanics, [switch]$Packaged, [switch]$Render, [switch]$CloseUp,
-	[ValidateRange(3, 4)][int]$Players = 3, [int]$Port = 7777, [int]$TimeoutSeconds = 230)
+	[ValidateRange(3, 4)][int]$Players = 3, [int]$Port = 7777, [int]$TimeoutSeconds = 230, [string]$Map = 'L_Library')
 
 if ($Mechanics) { $Players = 4 }
 $root = Split-Path $PSScriptRoot
@@ -32,7 +33,7 @@ function Start-Instance($name, $url, $extra) {
 }
 
 $display = if ($Render) { "-windowed -ResX=1280 -ResY=720 `"-IVShots=$logs`"" } else { '-nullrhi' }
-$processes = @(Start-Instance 'server' "/Game/IVI/Maps/L_Library?listen?DevPlayers=$Players" "-port=$Port $display")
+$processes = @(Start-Instance 'server' "/Game/IVI/Maps/${Map}?listen?DevPlayers=$Players" "-port=$Port $display")
 $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
 while (-not ((Test-Path "$logs\server.log") -and (Select-String -Path "$logs\server.log" -Pattern 'IpNetDriver listening on port' -Quiet))) {
 	if ((Get-Date) -gt $deadline -or $processes[0].HasExited) { break }
@@ -57,7 +58,7 @@ foreach ($name in $names) {
 	"== $name"
 	$log = "$logs\$name.log"
 	Select-String -Path $log -CaseSensitive -Pattern 'SMOKE|Fatal error|Ensure condition|Assertion failed|Script call stack|LogIV: (Warning|Error)|Network failure|Failed to find object' |
-		Where-Object { $_.Line -notmatch 'orders written|15 m apart' } | ForEach-Object { $_.Line -replace '^\[[^\]]*\]\[[^\]]*\]', '' }
+		Where-Object { $_.Line -notmatch 'orders written|14 m apart' } | ForEach-Object { $_.Line -replace '^\[[^\]]*\]\[[^\]]*\]', '' }
 	if (-not (Select-String -Path $log -Pattern 'SMOKE LOCAL client=' -Quiet)) { "BAD: $name never reached the result"; $ok = $false }
 	if (Select-String -Path $log -CaseSensitive -Pattern 'Fatal error|Ensure condition|Assertion failed|LogIV: Error' -Quiet) { "BAD: errors in $name"; $ok = $false }
 }

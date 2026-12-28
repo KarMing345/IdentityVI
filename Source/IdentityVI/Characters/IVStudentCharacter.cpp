@@ -116,6 +116,11 @@ const UIVStudentRoleData& AIVStudentCharacter::GetRoleData() const
 	return UIVStudentRoleData::GetBuiltIn(Wanted);
 }
 
+float AIVStudentCharacter::GetIntroSeconds() const
+{
+	return UIVMatchConfig::Get(this).StudentIntroSeconds;
+}
+
 float AIVStudentCharacter::GetBaseSpeed() const
 {
 	const UIVMatchConfig& Config = UIVMatchConfig::Get(this);

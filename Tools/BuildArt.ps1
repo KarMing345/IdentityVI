@@ -4,7 +4,7 @@
 # -Stage anims   both: the characters' movements (moves.py -> Content\IVI\Anims)
 # -Stage effects Unreal: stun stars, footprints, chair glow
 # -Stage ui      both: icons, logo, portraits, font (writes Content\IVI\UI)
-# -Stage maps    Unreal: blueprints, L_Library, L_MainMenu, L_Lobby
+# -Stage maps    Unreal: blueprints, L_Library, L_Library_A to D, L_MainMenu, L_Lobby
 param([string[]]$Stage = @('model', 'import', 'effects', 'anims', 'ui', 'maps'))
 $Stage = $Stage -split ','	# powershell -File passes "a,b" as one string
 $root = Split-Path $PSScriptRoot
@@ -42,7 +42,7 @@ foreach ($pair in @(@('import', 'import_art', 'ART DONE'), @('effects', 'import_
 	if ($Stage -notcontains $pair[0]) { continue }
 	if ($pair[0] -eq 'maps') {
 		# generated files; Unreal cannot replace blueprints that something else has already loaded
-		foreach ($old in 'Blueprints\BP_*.uasset', 'Data\DA_MatchConfig.uasset', 'Maps\L_Library.umap', 'Maps\L_MainMenu.umap', 'Maps\L_Lobby.umap') {
+		foreach ($old in 'Blueprints\BP_*.uasset', 'Data\DA_MatchConfig.uasset', 'Maps\L_Library*.umap', 'Maps\L_MainMenu.umap', 'Maps\L_Lobby.umap') {
 			Remove-Item (Join-Path $root "Content\IVI\$old") -ErrorAction SilentlyContinue
 		}
 	}

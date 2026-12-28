@@ -11,6 +11,7 @@
 #include "Engine/World.h"
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
+#include "UObject/ConstructorHelpers.h"
 
 AIVExitDoor::AIVExitDoor()
 {
@@ -20,6 +21,24 @@ AIVExitDoor::AIVExitDoor()
 	EscapeZone->SetRelativeLocation(FVector(250.0, 0.0, 100.0));
 	EscapeZone->SetBoxExtent(FVector(100.0, 200.0, 100.0));
 	EscapeZone->SetCollisionProfileName(TEXT("OverlapOnlyPawn"));
+
+	// 位置和大小跟 Tools/Art/props.py 的 keypad() 一样
+	static const ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	KeypadOutline = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("KeypadOutline"));
+	KeypadOutline->SetupAttachment(SceneRoot);
+	KeypadOutline->SetStaticMesh(Cube.Object);
+	KeypadOutline->SetRelativeLocation(FVector(-16.0, 176.0, 125.0));
+	KeypadOutline->SetRelativeScale3D(FVector(0.08, 0.32, 0.5));
+	KeypadOutline->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	KeypadOutline->SetCastShadow(false);
+	KeypadOutline->SetRenderInMainPass(false);
+	KeypadOutline->SetRenderInDepthPass(false);	// 不然会挡住真的密码机，变成一块黑色
+}
+
+void AIVExitDoor::SetKeypadOutline(int32 Color)
+{
+	KeypadOutline->SetCustomDepthStencilValue(Color);
+	KeypadOutline->SetRenderCustomDepth(Color > 0);
 }
 
 void AIVExitDoor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const

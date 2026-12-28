@@ -62,6 +62,12 @@ public:
 	virtual void PawnClientRestart() override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 
+	/** 开场镜头有多长；结束后这个角色才能动。 */
+	virtual float GetIntroSeconds() const PURE_VIRTUAL(AIVCharacterBase::GetIntroSeconds, return 0.f;);
+	/** 正在播开场镜头。每台电脑按同一个时钟各自算，不用同步。 */
+	bool IsInIntro() const;
+	virtual void CalcCamera(float DeltaTime, struct FMinimalViewInfo& OutResult) override;
+
 	/** 现在能否交互、攻击、放技能。倍率为 0（硬直 / 眩晕）时不能。 */
 	virtual bool CanAct() const;
 	/** 被书车砸晕；所有客户端都知道。 */
@@ -111,6 +117,9 @@ protected:
 
 	/** 改移速的唯一入口。服务器和客户端都用复制来的状态推算，结果一致。 */
 	void RecalculateSpeed();
+
+	/** 开场播到 Alpha（0–1）时，镜头绕到哪里：0 和 360 是背后，180 是正面。 */
+	virtual float GetIntroTurn(float Alpha) const { return 360.f * FMath::SmoothStep(0.f, 1.f, Alpha); }
 
 	virtual void OnAttackPressed() {}
 	virtual void OnAttackReleased() {}

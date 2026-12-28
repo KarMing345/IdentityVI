@@ -21,6 +21,7 @@
 #include "Data/IVMatchConfig.h"
 #include "Data/IVStudentRoleData.h"
 #include "Engine/Canvas.h"
+#include "Engine/PostProcessVolume.h"
 #include "Engine/Texture2D.h"
 #include "EngineUtils.h"
 #include "Fonts/FontMeasure.h"
@@ -137,6 +138,15 @@ void AIVMatchHUD::BeginPlay()
 	{
 		UIVSettings::Get().StartMap(GetWorld(), TEXT("Night"), 0.8f);
 	}
+	if (UMaterialInterface* Outline = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/IVI/UI/M_Outline.M_Outline")))
+	{
+		// 不能挂在 HUD 上：HUD 是隐藏的，引擎会跳过隐藏物件上的后处理
+		FActorSpawnParameters Params;
+		Params.ObjectFlags |= RF_Transient;
+		OutlineEffect = GetWorld()->SpawnActor<APostProcessVolume>(Params);
+		OutlineEffect->bUnbound = true;
+		OutlineEffect->Settings.AddBlendable(Outline, 1.f);
+	}
 	CollectMap();
 }
 
@@ -171,6 +181,7 @@ void AIVMatchHUD::DrawHUD()
 	{
 		HighlightTarget(nullptr);
 		UpdateChairs(nullptr);
+		UpdateComputers(nullptr, false);
 		DrawResult(*Match, *Own);
 		return;
 	}
@@ -179,8 +190,13 @@ void AIVMatchHUD::DrawHUD()
 	const AIVCharacterBase* Character = PlayerOwner->GetPawn<AIVCharacterBase>();
 	const AIVStudentCharacter* Student = Cast<AIVStudentCharacter>(Character);
 	const bool bSpectating = !bTeacher && IV::IsFinalState(Own->GetStudentState());
+	if (DrawIntro(*Match, *Own, Character))
+	{
+		return;
+	}
 
 	DrawScreenEffects(bSpectating ? nullptr : Student);
+	UpdateComputers(PlayerOwner->GetViewTarget(), bTeacher);
 	if (bTeacher)
 	{
 		if (!Footprints)
@@ -200,7 +216,6 @@ void AIVMatchHUD::DrawHUD()
 	}
 	else
 	{
-		DrawComputerMarkers(bSpectating ? nullptr : Character);
 		if (Student && !bSpectating)
 		{
 			DrawEscapeMarkers(*Student);
@@ -232,7 +247,6 @@ void AIVMatchHUD::DrawHUD()
 		DrawCalibration(*Student);
 		DrawCaught(*Student);
 	}
-	DrawIntro(*Own);
 	DrawToasts();
 	DrawMap(*Match, bTeacher);	// 放大时要盖在其他东西上面
 }
@@ -273,11 +287,7 @@ void AIVMatchHUD::DetectEvents(const AIVGameState& Match, const AIVPlayerState& 
 	{
 		SeenPhase = Match.GetPhase();
 		PhaseTime = Now;
-		if (SeenPhase == EIVMatchPhase::Decoding)
-		{
-			AddToast(bTeacher ? TEXT("Class is over. Go and find them!") : TEXT("The teacher is moving!"), TEXT("IconEye"), Lamp, true);
-		}
-		else if (SeenPhase == EIVMatchPhase::ExitPowered)
+		if (SeenPhase == EIVMatchPhase::ExitPowered)
 		{
 			AddToast(bTeacher ? TEXT("The bell rings! Guard the exits, you are faster") : TEXT("The bell rings! Get to an exit"), TEXT("IconBell"), Lamp, true);
 			IVFeedback::Play2D(this, TEXT("Bell"));
@@ -290,6 +300,20 @@ void AIVMatchHUD::DetectEvents(const AIVGameState& Match, const AIVPlayerState& 
 			IVFeedback::Play2D(this, bStudentsWon != bTeacher ? TEXT("Win") : TEXT("Lose"));
 		}
 	}
+
+	// 学生先能动，老师晚一点
+	const UIVMatchConfig& Config = UIVMatchConfig::Get(this);
+	const float Intro = Match.GetIntroTime();
+	const auto Passed = [&](float Seconds) { return SeenIntro >= 0.f && SeenIntro < Seconds && Intro >= Seconds; };
+	if (Passed(Config.TeacherIntroSeconds))
+	{
+		AddToast(bTeacher ? TEXT("Class is over. Go and find them!") : TEXT("The teacher is moving!"), TEXT("IconEye"), Lamp, true);
+	}
+	else if (!bTeacher && Passed(Config.StudentIntroSeconds))
+	{
+		AddToast(TEXT("Run! The teacher is still inside"), TEXT("IconExit"), Mint, true);
+	}
+	SeenIntro = Intro;
 
 	if (Own.GetStudentState() != SeenState)
 	{
@@ -341,7 +365,7 @@ void AIVMatchHUD::DetectEvents(const AIVGameState& Match, const AIVPlayerState& 
 	{
 		bVentOpen |= Vent->IsOpen();
 	}
-	if (bVentOpen && !bSeenVent)
+	if (bVentOpen && !bSeenVent)	// 只说开了，位置要自己找
 	{
 		AddToast(TEXT("A vent has opened somewhere"), TEXT("IconVent"), Lamp);
 	}
@@ -430,7 +454,6 @@ void AIVMatchHUD::UpdateChairs(const AIVTeacherCharacter* Teacher)
 	{
 		const bool bNearest = Index == 0;
 		SetGlow(*Free[Index], bNearest ? NearChairGlow : FarChairGlow);
-		Marker(Free[Index]->GetActorLocation() + FVector(0.0, 0.0, 165.0), TEXT("IconChair"), bNearest ? TEXT("Nearest chair") : TEXT(""), bNearest ? Lamp : Coral, bNearest, bNearest);
 	}
 }
 
@@ -519,27 +542,51 @@ void AIVMatchHUD::DrawScreenEffects(const AIVStudentCharacter* Student)
 	Icon(TEXT("IconHeart"), ViewWidth * 0.5f, 1034.f, 30.f + 10.f * Pulse, Fade(Coral, FMath::Lerp(0.5f, 1.f, Closeness)));
 }
 
-void AIVMatchHUD::DrawIntro(const AIVPlayerState& Own)
+bool AIVMatchHUD::DrawIntro(const AIVGameState& Match, const AIVPlayerState& Own, const AIVCharacterBase* Character)
 {
-	// 开场的角色卡：我是谁、要做什么
-	constexpr float ShowSeconds = 7.f;
-	const float Age = static_cast<float>(Now - PhaseTime);
-	if (SeenPhase != EIVMatchPhase::Preparing || Age > ShowSeconds)
+	if (!Character)
 	{
-		return;
+		// 角色还没同步过来，先盖住
+		if (Match.GetPhase() == EIVMatchPhase::Preparing)
+		{
+			Block(-10.f, -10.f, ViewWidth + 20.f, 1100.f, FLinearColor::Black);
+			return true;
+		}
+		return false;
 	}
+	if (!Character->IsInIntro())
+	{
+		return false;
+	}
+	// 上下黑边，加上开头的黑幕；老师的黑幕久一点
+	const float ShowSeconds = Character->GetIntroSeconds();
+	const float Dark = ShowSeconds * 0.10f;
+	const float Age = Match.GetIntroTime() - Dark;
+	const float Bars = 70.f * FMath::Clamp((ShowSeconds - Dark - Age) / 0.4f, 0.f, 1.f);
+	Block(-10.f, -10.f, ViewWidth + 20.f, 10.f + Bars, FLinearColor::Black);
+	Block(-10.f, 1080.f - Bars, ViewWidth + 20.f, 10.f + Bars, FLinearColor::Black);
+	const float Cover = 1.f - FMath::Clamp(Age / 0.6f, 0.f, 1.f);
+	if (Cover > 0.f)
+	{
+		Block(-10.f, -10.f, ViewWidth + 20.f, 1100.f, FLinearColor(0.f, 0.f, 0.f, Cover));
+	}
+	if (Age < 0.f)
+	{
+		return true;
+	}
+	// 角色卡：我是谁、要做什么
 	const IVUI::FRoleLook& Look = GetLook(Own);
 	const float In = FMath::InterpEaseOut(0.f, 1.f, FMath::Clamp(Age / 0.5f, 0.f, 1.f), 3.f);
-	Opacity = In * FMath::Clamp((ShowSeconds - Age) / 0.6f, 0.f, 1.f);
+	Opacity = In * FMath::Clamp((ShowSeconds - Dark - Age) / 0.4f, 0.f, 1.f);
 	const float Width = 760.f;
-	const float X = (ViewWidth - Width) * 0.5f;
-	const float Y = 610.f + (1.f - In) * 40.f;
+	const float X = 60.f;	// 放左下，不挡住角色
+	const float Y = 795.f + (1.f - In) * 40.f;
 	Panel(X, Y, Width, 190.f, 28.f, Look.Color);
 	Portrait(Own, X + 100.f, Y + 92.f, 74.f, Look.Color);
 	const bool bTeacher = Own.GetTeam() == EIVTeam::Teacher;
 	Label(TEXT("Tonight you are"), X + 205.f, Y + 36.f, 14.f, Muted, 0.f, false);
 	Label(FString(Look.Name).ToUpper(), X + 205.f, Y + 72.f, 28.f, Cream);
-	Label(bTeacher ? FString(TEXT("Catch students and seat them in the red chairs")) : FString::Printf(TEXT("Hack %d computers, then type the password at an exit"), UIVMatchConfig::Get(this).TerminalCount), X + 205.f, Y + 113.f, 14.f, Lamp, 0.f, false);
+	Label(bTeacher ? FString(TEXT("Catch students and seat them in the red chairs")) : FString::Printf(TEXT("Hack any %d computers, then type the password at an exit"), UIVMatchConfig::Get(this).TerminalsNeeded), X + 205.f, Y + 113.f, 14.f, Lamp, 0.f, false);
 	const float CapWidth = Key(TEXT("Q"), X + 205.f, Y + 152.f, 13.f);
 	const float After = X + 205.f + CapWidth + 10.f;
 	const float QWidth = Label(Look.AbilityQ, After, Y + 152.f, 12.f, Cream, 0.f, false);
@@ -550,6 +597,7 @@ void AIVMatchHUD::DrawIntro(const AIVPlayerState& Own)
 		Label(TEXT("No running!"), FLeft + FKeyWidth + 10.f, Y + 152.f, 12.f, Cream, 0.f, false);
 	}
 	Opacity = 1.f;
+	return true;
 }
 
 void AIVMatchHUD::DrawSpectating(const AIVPlayerState& Own)
@@ -570,7 +618,7 @@ void AIVMatchHUD::DrawTopBar(const AIVGameState& Match, const AIVPlayerState& Ow
 	const bool bTeacher = Own.GetTeam() == EIVTeam::Teacher;
 	const float Center = ViewWidth * 0.5f;
 	constexpr float Y = 58.f;
-	const int32 Total = UIVMatchConfig::Get(this).TerminalCount;
+	const int32 Total = UIVMatchConfig::Get(this).TerminalsNeeded;
 	int32 Students = 0;
 	for (const APlayerState* Player : Match.PlayerArray)
 	{
@@ -583,7 +631,7 @@ void AIVMatchHUD::DrawTopBar(const AIVGameState& Match, const AIVPlayerState& Ow
 	const float RightWidth = FMath::Max(34.f * Students + 34.f, 110.f);
 	Panel(Center - 85.f - LeftWidth, Y - 32.f, LeftWidth + 170.f + RightWidth, 64.f, 32.f, IVUI::LineColor);
 
-	// 左边：每台电脑一盏灯
+	// 左边：要修的每台电脑一盏灯
 	for (int32 Index = 0; Index < Total; ++Index)
 	{
 		const float X = Center - 85.f - LeftWidth + 38.f + 34.f * Index;
@@ -601,20 +649,12 @@ void AIVMatchHUD::DrawTopBar(const AIVGameState& Match, const AIVPlayerState& Ow
 		Icon(TEXT("IconExit"), Center + 85.f + 30.f + 34.f * Index, Y, 24.f, bOut ? FMath::Lerp(Mint, FLinearColor::White, 0.25f) : FLinearColor(0.13f, 0.19f, 0.35f, 1.f));
 	}
 	// 中间：时间
-	const bool bPreparing = Match.GetPhase() == EIVMatchPhase::Preparing;
 	const int32 Seconds = FMath::CeilToInt32(Match.GetRemainingSeconds());
-	const bool bHurry = !bPreparing && Seconds <= 60;
+	const bool bHurry = Seconds <= 60;
 	const float Beat = bHurry ? 1.f + 0.08f * FMath::Max(0.f, FMath::Cos(static_cast<float>(Match.GetRemainingSeconds()) * UE_TWO_PI)) : 1.f;
 	Round(Center - 78.f, Y - 40.f, 156.f, 80.f, 24.f, bHurry ? Coral : Match.IsBellRinging() ? Lamp : IVUI::Raised);
 	const FLinearColor TimeColor = !bHurry && Match.IsBellRinging() ? IVUI::Ink : Cream;
-	if (bPreparing)
-	{
-		Label(TEXT("GET READY"), Center, Y, 17.f, Lamp, 0.5f);
-	}
-	else
-	{
-		Label(FString::Printf(TEXT("%d:%02d"), Seconds / 60, Seconds % 60), Center, Y, 30.f * Beat, TimeColor, 0.5f);
-	}
+	Label(FString::Printf(TEXT("%d:%02d"), Seconds / 60, Seconds % 60), Center, Y, 30.f * Beat, TimeColor, 0.5f);
 
 	// 目标：一句话
 	FString Objective;
@@ -623,8 +663,8 @@ void AIVMatchHUD::DrawTopBar(const AIVGameState& Match, const AIVPlayerState& Ow
 	{
 		const AIVTeacherCharacter* Teacher = PlayerOwner->GetPawn<AIVTeacherCharacter>();
 		const bool bCarrying = Teacher && Teacher->GetCarriedStudent();
-		Objective = bPreparing ? TEXT("You can move in a few seconds") : bCarrying ? TEXT("Take the student to a red chair") : TEXT("Catch students and seat them in the red chairs");
-		ObjectiveIcon = bPreparing ? TEXT("IconClock") : TEXT("IconChair");
+		Objective = bCarrying ? TEXT("Take the student to a red chair") : TEXT("Catch students and seat them in the red chairs");
+		ObjectiveIcon = TEXT("IconChair");
 	}
 	else if (Match.GetPhase() == EIVMatchPhase::ExitPowered)
 	{
@@ -633,7 +673,7 @@ void AIVMatchHUD::DrawTopBar(const AIVGameState& Match, const AIVPlayerState& Ow
 	}
 	else
 	{
-		Objective = FString::Printf(TEXT("Follow the blue markers and hack the computers  (%d of %d)"), Match.GetTerminalsCompleted(), Total);
+		Objective = FString::Printf(TEXT("Follow the blue outline and hack any computers  (%d of %d)"), Match.GetTerminalsCompleted(), Total);
 	}
 	const float TextSize = 14.f;
 	const float Width = TextWidth(Objective, TextSize, false) + 66.f;
@@ -1099,13 +1139,6 @@ void AIVMatchHUD::DrawCalibration(const AIVStudentCharacter& Student)
 
 void AIVMatchHUD::DrawTeacherMarkers()
 {
-	for (const AIVComputerTerminal* Terminal : TActorRange<AIVComputerTerminal>(GetWorld()))
-	{
-		if (Terminal->IsEnabledForMatch() && !Terminal->IsCompleted())
-		{
-			Marker(Terminal->GetActorLocation() + FVector(0.0, 0.0, 200.0), TEXT("IconComputer"), FString(), BrightSky, false);
-		}
-	}
 	const AIVPlayerController* Controller = Cast<AIVPlayerController>(PlayerOwner);
 	if (!Controller)
 	{
@@ -1142,35 +1175,52 @@ void AIVMatchHUD::DrawTeacherMarkers()
 	}
 }
 
-void AIVMatchHUD::DrawComputerMarkers(const AIVCharacterBase* Character)
+void AIVMatchHUD::UpdateComputers(const AActor* Viewer, bool bTeacher)
 {
-	const AActor* Viewer = Character ? Character : PlayerOwner->GetViewTarget();
-	const UIVInteractableComponent* Active = Character ? Character->GetInteraction()->GetActiveTarget() : nullptr;
-	const AIVComputerTerminal* Nearest = nullptr;
-	double NearestDistance = TNumericLimits<double>::Max();
-	TArray<const AIVComputerTerminal*> Open;
+	constexpr double SwitchDistance = 100.0;	// 要近这么多才换一台，站在两台中间时不会来回跳
+	const auto IsOpen = [](const AIVComputerTerminal* Terminal) { return Terminal && Terminal->IsEnabledForMatch() && !Terminal->IsCompleted(); };
+	if (Viewer && !bTeacher)
+	{
+		const AIVComputerTerminal* Nearest = NearComputer.Get();
+		double Best = IsOpen(Nearest) ? Viewer->GetDistanceTo(Nearest) - SwitchDistance : TNumericLimits<double>::Max();
+		Nearest = IsOpen(Nearest) ? Nearest : nullptr;
+		for (const AIVComputerTerminal* Terminal : TActorRange<AIVComputerTerminal>(GetWorld()))
+		{
+			const double Distance = Viewer->GetDistanceTo(Terminal);
+			if (IsOpen(Terminal) && Distance < Best)
+			{
+				Nearest = Terminal;
+				Best = Distance;
+			}
+		}
+		NearComputer = Nearest;
+	}
+	const AIVGameState* Match = GetWorld()->GetGameState<AIVGameState>();
+	const bool bHacking = Match && Match->GetPhase() != EIVMatchPhase::ExitPowered;
 	for (const AIVComputerTerminal* Terminal : TActorRange<AIVComputerTerminal>(GetWorld()))
 	{
-		if (!Terminal->IsEnabledForMatch() || Terminal->IsCompleted())
+		// M_Outline 用这个数字选颜色：1 蓝 = 还没修好，2 绿 = 修好了
+		int32 Color = 0;
+		if (Viewer && IsOpen(Terminal) && (bTeacher || Terminal == NearComputer.Get()))
 		{
-			continue;
+			Color = 1;
 		}
-		Open.Add(Terminal);
-		const double Distance = Viewer ? FVector::DistSquared(Viewer->GetActorLocation(), Terminal->GetActorLocation()) : 0.0;
-		if (Distance < NearestDistance)
+		else if (Viewer && bTeacher && bHacking && Terminal->IsCompleted())
 		{
-			Nearest = Terminal;
-			NearestDistance = Distance;
+			Color = 2;
+		}
+		TInlineComponentArray<UMeshComponent*> Meshes(Terminal);
+		for (UMeshComponent* Mesh : Meshes)
+		{
+			Mesh->SetCustomDepthStencilValue(Color);
+			Mesh->SetRenderCustomDepth(Color > 0);
 		}
 	}
-	if (Active && Active->GetOwner()->IsA<AIVComputerTerminal>())
+	// 通电后，两扇大门的密码机：蓝 = 还没开，绿 = 开了
+	const bool bPowered = Viewer && Match && Match->GetPhase() == EIVMatchPhase::ExitPowered;
+	for (AIVExitDoor* Door : TActorRange<AIVExitDoor>(GetWorld()))
 	{
-		return;	// 正在破解，不用再指路
-	}
-	for (const AIVComputerTerminal* Terminal : Open)
-	{
-		const int32 Percent = FMath::RoundToInt32(Terminal->GetInteractable()->GetProgress() * 100.f);
-		Marker(Terminal->GetActorLocation() + FVector(0.0, 0.0, 170.0), TEXT("IconComputer"), Percent > 0 ? FString::Printf(TEXT("%d%%"), Percent) : FString(), BrightSky, Terminal == Nearest);
+		Door->SetKeypadOutline(!bPowered ? 0 : Door->IsOpen() ? 2 : 1);
 	}
 }
 
@@ -1209,23 +1259,9 @@ void AIVMatchHUD::DrawEscapeMarkers(const AIVStudentCharacter& Student)
 
 void AIVMatchHUD::DrawSharedMarkers(const AIVGameState& Match, bool bTeacher)
 {
-	if (Match.GetPhase() == EIVMatchPhase::ExitPowered)
-	{
-		for (const AIVExitDoor* Door : TActorRange<AIVExitDoor>(GetWorld()))
-		{
-			Marker(Door->GetActorLocation() + FVector(0.0, 0.0, 200.0), Door->IsOpen() ? TEXT("IconExit") : TEXT("IconDoor"), Door->IsOpen() ? TEXT("Open") : TEXT("Exit"), Mint, true);
-		}
-	}
 	if (bTeacher)
 	{
 		return;
-	}
-	for (const AIVVent* Vent : TActorRange<AIVVent>(GetWorld()))
-	{
-		if (Vent->IsOpen())
-		{
-			Marker(Vent->GetActorLocation() + FVector(0.0, 0.0, 100.0), TEXT("IconVent"), TEXT("Vent"), Lamp, true, true);
-		}
 	}
 	for (const AIVStudentCharacter* Student : TActorRange<AIVStudentCharacter>(GetWorld()))
 	{
@@ -1351,37 +1387,13 @@ void AIVMatchHUD::DrawMap(const AIVGameState& Match, bool bTeacher)
 	};
 	for (const AIVExitDoor* Door : TActorRange<AIVExitDoor>(GetWorld()))
 	{
-		Pin(*Door, TEXT("IconExit"), Match.GetPhase() == EIVMatchPhase::ExitPowered ? Mint : Muted, 9.f);
+		// 大门只画成墙上的一段，不用图标
+		const FVector2f At = ToMap(Door->GetActorLocation());
+		const FVector2f Half = FMath::Abs(Door->GetActorForwardVector().X) > 0.5 ? FVector2f(2.f, 8.f) : FVector2f(8.f, 2.f);
+		Block(At.X - Half.X * Size, At.Y - Half.Y * Size, Half.X * 2.f * Size, Half.Y * 2.f * Size, Match.GetPhase() == EIVMatchPhase::ExitPowered ? Mint : Muted);
 	}
-	for (const AIVComputerTerminal* Terminal : TActorRange<AIVComputerTerminal>(GetWorld()))
+	if (!bTeacher)
 	{
-		if (Terminal->IsEnabledForMatch())
-		{
-			Pin(*Terminal, Terminal->IsCompleted() ? TEXT("IconCheck") : TEXT("IconComputer"), Terminal->IsCompleted() ? Mint : BrightSky, 9.f);
-			const float Progress = Terminal->GetInteractable()->GetProgress();
-			if (!bTeacher && !Terminal->IsCompleted() && Progress > 0.f)
-			{
-				const FVector2f At = ToMap(Terminal->GetActorLocation());
-				Sweep(TEXT("Ring"), At.X, At.Y, 12.f * Size, Progress, Cream);
-			}
-		}
-	}
-	if (bTeacher)
-	{
-		for (const AIVDetentionChair* Chair : TActorRange<AIVDetentionChair>(GetWorld()))
-		{
-			Pin(*Chair, TEXT("IconChair"), Coral, 7.f);
-		}
-	}
-	else
-	{
-		for (const AIVVent* Vent : TActorRange<AIVVent>(GetWorld()))
-		{
-			if (Vent->IsOpen())
-			{
-				Pin(*Vent, TEXT("IconVent"), Lamp, 9.f);
-			}
-		}
 		// 学生看得到队友，看不到老师
 		for (const AIVStudentCharacter* Student : TActorRange<AIVStudentCharacter>(GetWorld()))
 		{

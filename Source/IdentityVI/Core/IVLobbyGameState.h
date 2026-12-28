@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Core/IVMaps.h"
 #include "Core/IVTypes.h"
 #include "GameFramework/GameStateBase.h"
 #include "IVLobbyGameState.generated.h"
@@ -23,6 +24,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "IV") int32 GetRequiredPlayers() const { return RequiredPlayers; }
 	void SetRequiredPlayers(int32 Count) { RequiredPlayers = FMath::Clamp(Count, MinTestPlayers, MaxPlayers); }
 
+	/** 这一局用哪张地图：IVMaps::All 的下标，房主选。 */
+	int32 GetMapIndex() const { return MapIndex; }
+	void SetMapIndex(int32 Index) { MapIndex = FMath::Clamp(Index, 0, IVMaps::Num - 1); }
+
 	/** 占用这个位置的玩家；老师的 StudentRole 传 None。 */
 	const AIVPlayerState* FindOccupant(EIVTeam Team, EIVStudentRole StudentRole) const;
 
@@ -31,4 +36,5 @@ public:
 
 private:
 	UPROPERTY(Replicated) int32 RequiredPlayers = MaxPlayers;
+	UPROPERTY(Replicated) int32 MapIndex = IVMaps::Default;
 };

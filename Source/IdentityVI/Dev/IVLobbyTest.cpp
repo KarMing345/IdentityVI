@@ -6,6 +6,7 @@
 #include "Characters/IVTeacherCharacter.h"
 #include "Core/IVGameState.h"
 #include "Core/IVLobbyGameState.h"
+#include "Core/IVMaps.h"
 #include "Core/IVPlayerController.h"
 #include "Core/IVPlayerState.h"
 #include "Data/IVMatchConfig.h"
@@ -50,7 +51,8 @@ void UIVLobbyTest::Initialize(FSubsystemCollectionBase& Collection)
 	Config = LoadObject<UIVMatchConfig>(nullptr, TEXT("/Game/IVI/Data/DA_MatchConfig.DA_MatchConfig"));
 	if (Config)
 	{
-		Config->PrepareSeconds = 1.f;
+		Config->StudentIntroSeconds = 1.f;
+		Config->TeacherIntroSeconds = 1.5f;
 		Config->MatchSeconds = 14.f;
 		Config->ResultSeconds = 2.f;
 	}
@@ -141,6 +143,30 @@ void UIVLobbyTest::BuildHostSteps()
 		FFileHelper::SaveStringToFile(Code, *GetCodeFile());
 		return true;
 	} });
+	Steps.Add({ TEXT("host opens the map picker"), [this]
+	{
+		if (Once())
+		{
+			Expect(GetLobby()->GetMapIndex() == IVMaps::Default, TEXT("a new room starts with the default map"));
+			Click(TEXT("Change map"));
+		}
+		if (FPlatformTime::Seconds() - StepStartTime < 1.5)
+		{
+			return false;
+		}
+		TakeShot(TEXT("MapPicker"));
+		return true;
+	} });
+	Steps.Add({ TEXT("host chooses another map"), [this]
+	{
+		if (FPlatformTime::Seconds() - StepStartTime > 0.7 && Once())
+		{
+			Click(TEXT("Play here"));
+			ChosenMap = GetLobby()->GetMapIndex();
+			Expect(ChosenMap != IVMaps::Default, TEXT("the map changed"));
+		}
+		return bActedThisStep;
+	} });
 	AddPickRole(TEXT("host picks a student"), false);
 	Steps.Add({ TEXT("lobby fills up"), [this]
 	{
@@ -172,6 +198,7 @@ void UIVLobbyTest::BuildHostSteps()
 		return GetWorld()->GetGameState<AIVGameState>() != nullptr;
 	} });
 	AddCheckMatch(TEXT("round 1 host"), false);
+	Steps.Add({ TEXT("the match is on the chosen map"), [this] { return CheckChosenMap(); } });
 	Steps.Add({ TEXT("leave menu opens and closes"), [this]
 	{
 		if (Once())
@@ -214,6 +241,7 @@ void UIVLobbyTest::BuildHostSteps()
 		return GetWorld()->GetGameState<AIVGameState>() != nullptr;
 	} });
 	AddCheckMatch(TEXT("round 2 host"), false);
+	Steps.Add({ TEXT("the choice was kept for round 2"), [this] { return CheckChosenMap(); } });
 	AddCheckBackInLobby(TEXT("round 2 host"), false);
 	Steps.Add({ TEXT("host closes the room and returns to the menu"), [this]
 	{
@@ -262,6 +290,7 @@ void UIVLobbyTest::BuildFindSteps()
 	{
 		GetPlayer()->ServerStartMatch();
 		GetPlayer()->ServerSetRequiredPlayers(2);
+		GetPlayer()->ServerSetMap(IVMaps::Default);	// 房主会检查地图没被改掉
 		return GetLobby() && FPlatformTime::Seconds() - StepStartTime > 1.0 && GetLobby()->GetRequiredPlayers() == 3;
 	} });
 	AddCheckMatch(TEXT("round 1 client"), true);
@@ -349,6 +378,12 @@ void UIVLobbyTest::BuildCodeSteps()
 		Expect(!GetLobby() && !GetWorld()->GetGameState<AIVGameState>(), TEXT("never enters the running match"));
 		return InMenu() && LastEventDetail.Contains(TEXT("already in a match"));
 	} });
+}
+
+bool UIVLobbyTest::CheckChosenMap()
+{
+	Expect(GetWorld()->GetName() == FPaths::GetBaseFilename(IVMaps::All[ChosenMap].Path), TEXT("playing on ") + GetWorld()->GetName());
+	return true;
 }
 
 void UIVLobbyTest::AddPickRole(const FString& Name, bool bTeacher)

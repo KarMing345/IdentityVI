@@ -7,6 +7,7 @@ void AIVLobbyGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AIVLobbyGameState, RequiredPlayers);
+	DOREPLIFETIME(AIVLobbyGameState, MapIndex);
 }
 
 const AIVPlayerState* AIVLobbyGameState::FindOccupant(EIVTeam Team, EIVStudentRole StudentRole) const

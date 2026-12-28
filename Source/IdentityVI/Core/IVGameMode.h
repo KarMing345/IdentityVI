@@ -76,11 +76,12 @@ private:
 	AIVGameState* GetIVGameState() const;
 
 	TArray<int32> Password;
-	/** 下标 = 密码位置。 */
 	UPROPERTY() TArray<TObjectPtr<AIVComputerTerminal>> ActiveTerminals;
 	UPROPERTY() TArray<TObjectPtr<AActor>> UsedPlayerStarts;
 	bool bEliminatingRemaining = false;
 	bool bFromLobby = false;
+	/** 从哪张地图来的（IVMaps::All 的下标），回大厅时带回去。 */
+	int32 MapIndex = 0;
 	FTimerHandle PhaseTimer;
 	FTimerHandle MatchTimer;
 	FTimerHandle VentTimer;

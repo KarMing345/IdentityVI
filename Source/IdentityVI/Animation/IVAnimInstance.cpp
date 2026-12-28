@@ -184,14 +184,14 @@ void UIVAnimInstance::NativeInitializeAnimation()
 	// 换职业模型时会重新初始化；先读好，对局中就不会卡顿
 	if (Cast<AIVTeacherCharacter>(TryGetPawnOwner()))
 	{
-		for (const TCHAR* Name : { TEXT("Teacher_Idle"), TEXT("Teacher_Walk"), TEXT("Teacher_Run"), TEXT("Attack"), TEXT("Charge"), TEXT("RollCall"), TEXT("NoRunning"), TEXT("Grab"), TEXT("Carry"), TEXT("Stunned"), TEXT("Push"), TEXT("Kick"), TEXT("Place"), TEXT("ClimbOver"), TEXT("Teacher_Wipe"), TEXT("Teacher_Look"), TEXT("Teacher_Menu") })
+		for (const TCHAR* Name : { TEXT("Teacher_Idle"), TEXT("Teacher_Walk"), TEXT("Teacher_Run"), TEXT("Attack"), TEXT("Charge"), TEXT("RollCall"), TEXT("NoRunning"), TEXT("Grab"), TEXT("Carry"), TEXT("Stunned"), TEXT("Push"), TEXT("Kick"), TEXT("Place"), TEXT("ClimbOver"), TEXT("Teacher_Wipe"), TEXT("Teacher_Look"), TEXT("Teacher_Intro") })
 		{
 			Find(Name);
 		}
 	}
 	else if (Cast<AIVStudentCharacter>(TryGetPawnOwner()))
 	{
-		for (const TCHAR* Name : { TEXT("Idle"), TEXT("Walk"), TEXT("Sneak"), TEXT("SneakWalk"), TEXT("Hack"), TEXT("Help"), TEXT("Keypad"), TEXT("Push"), TEXT("ClimbOver"), TEXT("PushOver"), TEXT("Hit"), TEXT("Down"), TEXT("Crawl"), TEXT("Carried"), TEXT("Detained"), TEXT("Hurt_Idle"), TEXT("Hurt_Run"), TEXT("Hurt_Walk"), TEXT("Fall"), TEXT("GetUp"), TEXT("Freed"), TEXT("Cheer"), TEXT("Look") })
+		for (const TCHAR* Name : { TEXT("Idle"), TEXT("Walk"), TEXT("Sneak"), TEXT("SneakWalk"), TEXT("Hack"), TEXT("Help"), TEXT("Keypad"), TEXT("Push"), TEXT("ClimbOver"), TEXT("PushOver"), TEXT("Hit"), TEXT("Down"), TEXT("Crawl"), TEXT("Carried"), TEXT("Detained"), TEXT("Hurt_Idle"), TEXT("Hurt_Run"), TEXT("Hurt_Walk"), TEXT("Fall"), TEXT("GetUp"), TEXT("Freed"), TEXT("Cheer"), TEXT("Look"), TEXT("Intro") })
 		{
 			Find(Name);
 		}
@@ -201,6 +201,10 @@ void UIVAnimInstance::NativeInitializeAnimation()
 FName UIVAnimInstance::ChooseBase(const AIVCharacterBase& Character, float Speed) const
 {
 	const bool bMoving = Speed > MovingSpeed;
+	if (!bMoving && Character.IsInIntro())
+	{
+		return Character.IsA<AIVTeacherCharacter>() ? TEXT("Teacher_Intro") : TEXT("Intro");
+	}
 	const UIVInteractableComponent* Target = Character.GetInteraction()->GetActiveTarget();
 	const AActor* Object = Target ? Target->GetOwner() : nullptr;
 
@@ -217,11 +221,6 @@ FName UIVAnimInstance::ChooseBase(const AIVCharacterBase& Character, float Speed
 		if (Teacher->IsGloating())
 		{
 			return TEXT("Teacher_Wipe");
-		}
-		const AIVGameState* Match = GetWorld()->GetGameState<AIVGameState>();
-		if (!bMoving && Match && Match->GetPhase() == EIVMatchPhase::Preparing)
-		{
-			return TEXT("Teacher_Menu");	// 等上课铃，不耐烦地敲戒尺
 		}
 		return !bMoving ? TEXT("Teacher_Idle") : Speed > RunSpeed ? TEXT("Teacher_Run") : TEXT("Teacher_Walk");
 	}
@@ -286,7 +285,8 @@ void UIVAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 			Layer.Sequence = Sequence;
 			Layer.Weight = Base.Num() == 1 ? 1.f : 0.f;
 			// 同一画面里的几个人不要整齐划一
-			Layer.Time = BaseName.IsNone() ? FMath::Frac(GetUniqueID() * 0.37f) * Sequence->GetPlayLength() : Phase * Sequence->GetPlayLength();
+			Layer.Time = Wanted.ToString().EndsWith(TEXT("Intro")) ? FMath::Fmod(GetWorld()->GetGameState<AIVGameState>()->GetIntroTime(), Sequence->GetPlayLength())	// 和镜头对准
+				: BaseName.IsNone() ? FMath::Frac(GetUniqueID() * 0.37f) * Sequence->GetPlayLength() : Phase * Sequence->GetPlayLength();
 		}
 		BaseName = Wanted;
 		static const bool bTesting = FParse::Param(FCommandLine::Get(), TEXT("IVSmoke"));
