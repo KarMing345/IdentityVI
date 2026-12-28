@@ -10,10 +10,10 @@
 
 namespace
 {
-	constexpr double ShowSeconds = 6.0;
+	constexpr double FootprintLifetimeSeconds = 6.0;
 	constexpr double StepLength = 72.0;		// 跑步动作每一步的距离
 	constexpr double FootOffset = 11.0;
-	constexpr double RunSpeed = 230.0;		// 高于蹲走的 180
+	constexpr double FootprintRunSpeed = 230.0;		// 高于蹲走的 180
 	constexpr double AboveFloor = 2.0;		// 不和地板、地毯重叠闪烁
 }
 
@@ -30,7 +30,7 @@ void AIVFootprints::Tick(float DeltaSeconds)
 	{
 		FTrail& Trail = Trails.FindOrAdd(Student);
 		const FVector Location = Student->GetActorLocation();
-		const bool bRunning = Student->GetStatus()->IsActive() && !Student->bIsCrouched && !Student->IsManeuvering() && Student->GetVelocity().SizeSquared2D() > FMath::Square(RunSpeed);
+		const bool bRunning = Student->GetStatus()->IsActive() && !Student->bIsCrouched && !Student->IsManeuvering() && Student->GetVelocity().SizeSquared2D() > FMath::Square(FootprintRunSpeed);
 		if (!bRunning || !Trail.bStarted)
 		{
 			Trail.Last = Location;
@@ -55,7 +55,7 @@ void AIVFootprints::Tick(float DeltaSeconds)
 	{
 		if (UStaticMeshComponent* Mesh = Print.Mesh.Get(); Mesh && Mesh->IsVisible())
 		{
-			const float Age = static_cast<float>((Now - Print.Time) / ShowSeconds);
+			const float Age = static_cast<float>((Now - Print.Time) / FootprintLifetimeSeconds);
 			Mesh->SetVisibility(Age < 1.f);
 			Mesh->SetCustomPrimitiveDataFloat(0, FMath::Square(FMath::Clamp(1.f - Age, 0.f, 1.f)));
 		}
@@ -66,7 +66,7 @@ void AIVFootprints::Leave(const FVector& Floor, const FVector& Direction, bool b
 {
 	// 先用已经淡掉的，不够才新建；三个人一直跑也只需要约一百个
 	const double Now = GetWorld()->GetTimeSeconds();
-	FPrint* Print = Prints.FindByPredicate([Now](const FPrint& Old) { return Now - Old.Time > ShowSeconds; });
+	FPrint* Print = Prints.FindByPredicate([Now](const FPrint& Old) { return Now - Old.Time > FootprintLifetimeSeconds; });
 	if (!Print)
 	{
 		UStaticMeshComponent* Mesh = NewObject<UStaticMeshComponent>(this);
