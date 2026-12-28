@@ -16,7 +16,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import chibi  # noqa: E402
 
-FPS = 30
+FPS = 60
 OUT = "D:/UE/IdentityVI/Saved/ArtSource/Anims"
 P = {k: np.array(v, float) for k, v in chibi.positions().items()}
 SPINE = ["spine_01", "spine_02", "spine_03", "spine_04", "spine_05"]
@@ -149,13 +149,25 @@ def add(pose, **extra):
 
 
 def keys(*frames):
-    """(time 0..1, pose) list -> smooth in-betweens."""
+    """(time 0..1, pose) list -> flowing in-betweens: passes through a pose without stopping, unless the movement turns round there."""
+    times = [t for t, _ in frames]
+    names = sorted(set().union(*(p for _, p in frames)))
+    tracks = {}
+    for n in names:
+        v = [np.array(p.get(n, DEFAULT[n]), float) for _, p in frames]
+        slopes = [(v[i + 1] - v[i]) / (times[i + 1] - times[i]) for i in range(len(v) - 1)]
+        tangents = [v[0] * 0]
+        for x, y in zip(slopes, slopes[1:]):
+            same = x * y > 0
+            tangents.append(np.where(same, 2 * x * y / np.where(same, x + y, 1), 0))
+        tracks[n] = (v, tangents + [v[0] * 0])
+
     def at(t):
-        for (t0, a), (t1, b) in zip(frames, frames[1:]):
-            if t <= t1:
-                k = (t - t0) / max(t1 - t0, 1e-6)
-                return mix(a, b, k * k * (3 - 2 * k))
-        return frames[-1][1]
+        i = next((k for k in range(len(times) - 2) if t <= times[k + 1]), len(times) - 2)
+        d = times[i + 1] - times[i]
+        u = min(1, max(0, (t - times[i]) / d))
+        return {n: (2 * u**3 - 3 * u * u + 1) * v[i] + (u**3 - 2 * u * u + u) * d * m[i] + (3 * u * u - 2 * u**3) * v[i + 1] + (u**3 - u * u) * d * m[i + 1]
+                for n, (v, m) in tracks.items()}
     return at
 
 
@@ -182,9 +194,12 @@ def gait(reach, lift, stance, bounce, base, arms, sway=2.0, twist=8, toe=35, bac
         ry, rz, rp = step(t, reach, lift, stance, toe)
         ly, lz, lp = step(t + 0.5, reach, lift, stance, toe)
         swing = -math.cos(2 * math.pi * (t - 0.02))        # right foot is in front at t = 0, so the right hand is behind
-        up = abs(math.sin(2 * math.pi * (t + 0.08)))
-        pose = dict(root=(sway * wave(t, 1, 0.12) * -1, 0, low + bounce * up), hip=(0, 1.5 * wave(t), twist * -swing * 0.5), chest=(0, 0, twist * swing),
-                    fr=(-1.5, ry + back, rz), fl=(-1.5, ly + back, lz), pr=rp, pl=lp, head=(1.5 * wave(t, 2), 0, 0))
+        # running: highest while both feet are in the air; walking: highest over the standing leg
+        peak = (stance + 0.5) / 2 if stance < 0.5 else stance / 2
+        beat = math.cos(4 * math.pi * (t - peak))
+        up = 0.5 + 0.5 * beat
+        pose = dict(root=(sway * wave(t, 1, 0.12) * -1, 0, low + bounce * up), hip=(0, 1.5 * wave(t), twist * -swing * 0.5), chest=(-0.45 * bounce * math.cos(4 * math.pi * (t - peak - 0.06)), 0, twist * swing),
+                    fr=(-1.5, ry + back, rz), fl=(-1.5, ly + back, lz), pr=rp, pl=lp, head=(0.5 * bounce * math.cos(4 * math.pi * (t - peak - 0.1)), 0, 0))
         pose.update(arms(swing))
         return add(pose, **base)
     return at
@@ -194,7 +209,7 @@ def bent_arms(size, fwd=6, up=-15, out=5):
     def arms(swing):
         def hand(k):
             return (out - 3 * max(0, k), fwd + size * k, up + 0.45 * size * k + 2 * abs(k))
-        return dict(ar=hand(swing), al=hand(-swing), er=(0.5, -1, -0.3), el=(0.5, -1, -0.3))
+        return dict(ar=hand(swing), al=hand(-swing), er=(0.5, -1, -0.3), el=(0.5, -1, -0.3), hr=(-size * swing, 0, 0), hl=(size * swing, 0, 0))
     return arms
 
 
@@ -207,13 +222,21 @@ def breathe(base, amount=1.0, turns=1):
 
 
 STAND = dict(ar=(7, 3, -25), al=(7, 3, -25), fr=(1, 0, 0), fl=(1, 0, 0))
-clip("Idle", 2.4, breathe(STAND))
+
+
+def resting(t):
+    """Breathing twice while the weight goes from one leg to the other."""
+    side = wave(t)
+    return add(breathe(STAND, 1.0, 2)(t), root=(1.8 * side, 0, -0.4 * abs(side)), hip=(0, 2.2 * side, 2 * side), chest=(0, -3 * side, -2 * side), head=(0, 1.5 * side, 3 * wave(t, 1, -0.1)), ar=(0, 1.2 * side, 0), al=(0, -1.2 * side, 0))
+
+
+clip("Idle", 4.8, resting)
 clip("Walk", 0.8, gait(13, 6, 0.55, 1.6, dict(hip=(-2, 0, 0)), bent_arms(8, 3, -22, 7), low=-1.2))
-clip("Run", 0.36, gait(21, 15, 0.42, 5.5, dict(hip=(-9, 0, 0), chest=(-5, 0, 0), head=(5, 0, 0)), bent_arms(13), low=-2.5, toe=50))
+clip("Run", 0.36, gait(23, 16, 0.36, 6, dict(hip=(-9, 0, 0), chest=(-5, 0, 0), head=(5, 0, 0)), bent_arms(13), low=-2.5, toe=50))
 
 SNEAK = dict(root=(0, -3, -10), hip=(-20, 0, 0), chest=(-16, 0, 0), head=(14, 0, 0), ar=(4, 13, -9), al=(4, 13, -9), hr=(35, 0, 0), hl=(35, 0, 0), kr=0.4, kl=0.4, fr=(2, 3, 0), fl=(2, -4, 0))
 clip("Sneak", 2.0, lambda t: add(breathe(SNEAK)(t), head=(0, 0, 22 * wave(t))))
-clip("SneakWalk", 0.72, gait(13, 11, 0.5, 2.0, dict(root=(0, -3, -9), hip=(-20, 0, 0), chest=(-15, 0, 0), head=(14, 0, 0)),
+clip("SneakWalk", 0.50, gait(16, 11, 0.5, 2.2, dict(root=(0, -3, -9), hip=(-20, 0, 0), chest=(-15, 0, 0), head=(14, 0, 0)),
                             lambda s: dict(ar=(4, 13 + 3 * s, -9 + 3 * s), al=(4, 13 - 3 * s, -9 - 3 * s), hr=(35, 0, 0), hl=(35, 0, 0), kr=0.3, kl=0.3), toe=30))
 
 
@@ -268,7 +291,7 @@ clip("Down", 2.4, dizzy)
 
 def crawl(t):
     def limbs(p):
-        y, z, _ = step(p, 6, 4, 0.55)
+        y, z, _ = step(p, 8, 5, 0.55)
         return y, z
     ry, rz = limbs(t)
     ly, lz = limbs(t + 0.5)
@@ -278,7 +301,7 @@ def crawl(t):
                 fr=(1, -27 + ry, rz * 0.6), fl=(1, -27 + ly, lz * 0.6), pr=75, pl=75)
 
 
-clip("Crawl", 0.9, crawl)
+clip("Crawl", 0.8, crawl)
 
 
 def carried(t):
@@ -302,6 +325,33 @@ def detained(t):
 clip("Detained", 3.0, detained)
 
 
+# hurt: one hand holds the sore arm, and one leg takes less weight
+SORE = dict(al=(-9, 13, -13), el=(1, -0.2, -0.6), ar=(4, 3, -24), er=(0.6, -1, 0))
+clip("Hurt_Idle", 2.0, lambda t: add(breathe(dict(SORE, root=(-2, -1, -3.5), hip=(-5, -4, 0), chest=(-12, 3, 5), head=(-3, 5, -4), fr=(2, 0, 0), fl=(3, 6, 0), pl=10), 2.2)(t), head=(0, 0, 3 * wave(t))))
+
+
+def limping(t):
+    pose = gait(23, 12, 0.36, 5, dict(hip=(-10, 0, 0), chest=(-11, 0, 5), head=(6, 5, -3)), lambda s: dict(SORE, al=(-9, 13 + s, -13)), low=-3.5, twist=6, toe=45)(t)
+    dip = max(0, wave(t, 1, -0.45)) ** 2       # sinks when the left foot lands
+    return add(pose, root=(0, 0, -3.5 * dip), hip=(0, -5 * dip, 0), chest=(-5 * dip, 3 * dip, 0))
+
+
+clip("Hurt_Run", 0.36, limping)
+
+# single movements between two states
+KNEEL = dict(root=(0, -4, -20), hip=(-8, 0, 0), chest=(-18, 0, 0), head=(-6, 0, 0), ar=(9, 14, -17), al=(9, 14, -17), fr=(2, -16, 1), pr=55, fl=(3, 9, 0), kr=0.3, kl=0.3)
+clip("Fall", 0.75, keys((0, add(HIT, root=(0, -2, 2))), (0.22, dict(HIT, root=(0, -9, -8), chest=(22, 0, 8), head=(14, 0, 8), ar=(20, 6, 8), al=(20, 6, 8), fr=(4, 10, 6), fl=(4, 4, 0))),
+                        (0.50, add(DOWN, root=(0, 0, -2), hip=(12, 0, 0), chest=(14, 0, 0), head=(16, 0, 0), ar=(6, -6, 4), al=(6, -6, 4), fr=(0, 4, 12), fl=(0, 2, 9))), (0.72, add(DOWN, chest=(-8, 0, 0), head=(-8, 0, 0))), (1, DOWN)))
+clip("GetUp", 0.7, keys((0, DOWN), (0.35, KNEEL), (0.6, add(KNEEL, root=(0, 3, 8), hip=(-8, 0, 0), fr=(0, 8, 0), pr=-25)), (0.85, add(STAND, root=(0, 0, 1), chest=(5, 0, 0), ar=(3, 0, 3), al=(3, 0, 3))), (1, STAND)))
+clip("Freed", 0.9, keys((0, dict(STAND, root=(0, 0, 6), chest=(-7, 0, 0), ar=(-7, -9, -20), al=(-7, -9, -20), fr=(1, 0, 6), fl=(1, 0, 6))), (0.2, dict(STAND, root=(0, 3, -9), hip=(-14, 0, 0), chest=(-10, 0, 0), head=(8, 0, 0), ar=(14, 4, -14), al=(14, 4, -14))),
+                         (0.5, dict(STAND, root=(0, 0, 2), chest=(9, 0, 0), head=(7, 0, 0), ar=(17, 2, 16), al=(17, 2, 16), er=(1, -0.3, 0), el=(1, -0.3, 0), pr=12, pl=12)), (0.68, dict(STAND, root=(0, 0, 1), chest=(7, 0, 0), head=(5, 0, 0), ar=(17, 0, 13), al=(17, 0, 13), er=(1, -0.3, 0), el=(1, -0.3, 0))), (1, STAND)))
+YES = dict(STAND, ar=(10, 7, 20), al=(10, 7, 20), er=(1, 0, -0.4), el=(1, 0, -0.4), chest=(6, 0, 0), head=(7, 0, 0))
+clip("Cheer", 1.0, keys((0, STAND), (0.17, dict(STAND, root=(0, 0, -9), hip=(-10, 0, 0), chest=(-8, 0, 0), head=(4, 0, 0), ar=(8, 0, -14), al=(8, 0, -14), kr=0.35, kl=0.35)), (0.38, dict(YES, root=(0, 0, 13), fr=(4, -4, 16), fl=(4, -9, 18), pr=35, pl=45)),
+                         (0.56, dict(YES, root=(0, 0, -6), ar=(9, 9, 12), al=(9, 9, 12), kr=0.35, kl=0.35)), (0.72, dict(YES, root=(0, 0, 1))), (1, STAND)))
+clip("Look", 2.6, keys((0, STAND), (0.18, add(STAND, head=(0, 0, 38), chest=(0, 0, 12), root=(-1, 0, 0))), (0.36, add(STAND, head=(2, 4, 40), chest=(0, 0, 12), root=(-1, 0, 0))),
+                        (0.58, add(STAND, head=(0, 0, -38), chest=(-2, 0, -12), root=(1, 0, 0), al=(-4, 10, 28), el=(0.3, 0.8, -0.3))), (0.78, add(STAND, head=(3, -4, -42), chest=(-2, 0, -12), root=(1, 0, 0), al=(-4, 10, 29), el=(0.3, 0.8, -0.3))), (1, STAND)))
+
+
 # ------------------------------------------------------------------ the three students
 def straps(swing):
     """The scholar runs holding the straps of the school bag."""
@@ -313,9 +363,9 @@ def flutter(swing):
     return dict(ar=(15, -3 + 5 * swing, -18 + 2 * swing), al=(15, -3 - 5 * swing, -18 - 2 * swing), er=(0.3, -1, 0.2), el=(0.3, -1, 0.2), hr=(0, 35, 0), hl=(0, 35, 0))
 
 
-clip("Scholar_Run", 0.36, gait(19, 13, 0.42, 5, dict(hip=(-7, 0, 0), chest=(-9, 0, 0), head=(6, 0, 0)), straps, twist=5, low=-2.5, toe=45))
-clip("Athlete_Run", 0.36, gait(23, 19, 0.40, 6.5, dict(hip=(-13, 0, 0), chest=(-6, 0, 0), head=(8, 0, 0)), bent_arms(16, 6, -13, 4), low=-3, twist=14, toe=60))
-clip("Monitor_Run", 0.36, gait(19, 15, 0.42, 6, dict(hip=(-6, 0, 0), chest=(-3, 0, 0), head=(3, 0, 0)), flutter, twist=9, low=-2, toe=50))
+clip("Scholar_Run", 0.36, gait(23, 14, 0.36, 5.5, dict(hip=(-7, 0, 0), chest=(-9, 0, 0), head=(6, 0, 0)), straps, twist=5, low=-2.5, toe=45))
+clip("Athlete_Run", 0.36, gait(23, 20, 0.36, 7, dict(hip=(-13, 0, 0), chest=(-6, 0, 0), head=(8, 0, 0)), bent_arms(16, 6, -13, 4), low=-3, twist=14, toe=60))
+clip("Monitor_Run", 0.36, gait(23, 16, 0.36, 6.5, dict(hip=(-6, 0, 0), chest=(-3, 0, 0), head=(3, 0, 0)), flutter, twist=9, low=-2, toe=50))
 
 GLASSES = dict(STAND, ar=(2, 17, 14), er=(1, 0.2, -0.8), head=(-5, 0, 0), chest=(-2, 0, 0), hr=(20, 0, 0))
 PUMP = dict(STAND, ar=(8, 8, 16), er=(1, 0.2, -0.6), al=(6, 2, -16), chest=(5, 0, -8), head=(5, 0, 0), root=(0, 0, 2))
@@ -350,7 +400,14 @@ clip("Monitor_Menu", 4.0, waving)
 # ------------------------------------------------------------------ the teacher: ruler right, record book left
 BOOK = dict(al=(-2, 13, -13), el=(1, -0.4, -0.7), hl=(0, 0, 0))
 T_STAND = dict(BOOK, ar=(9, 4, -24), aim=(0.15, 1, -0.55), chest=(2, 0, 0), fr=(3, 1, 0), fl=(3, -1, 0))
-clip("Teacher_Idle", 2.6, breathe(T_STAND, 1.2))
+
+
+def looming(t):
+    side = wave(t)
+    return add(breathe(T_STAND, 1.2, 2)(t), root=(1.4 * side, 0, 0), hip=(0, 1.6 * side, 2 * side), chest=(0, -2 * side, 0), head=(0, 0, 7 * wave(t, 1, -0.12)), aim=(0, 0, 0.12 * wave(t, 2)))
+
+
+clip("Teacher_Idle", 5.2, looming)
 
 
 def march(size, up=-18):
@@ -358,7 +415,7 @@ def march(size, up=-18):
 
 
 clip("Teacher_Walk", 0.8, gait(14, 7, 0.55, 1.8, dict(chest=(2, 0, 0)), march(8, -22), low=-1.2, twist=7))
-clip("Teacher_Run", 0.40, gait(23, 15, 0.43, 5.5, dict(hip=(-10, 0, 0), chest=(-6, 0, 0), head=(4, 0, 0)), march(13), low=-2.5, twist=10, toe=50))
+clip("Teacher_Run", 0.40, gait(25, 16, 0.38, 6, dict(hip=(-10, 0, 0), chest=(-6, 0, 0), head=(4, 0, 0)), march(13), low=-2.5, twist=10, toe=50))
 UPWARD = dict(BOOK, root=(0, -3, 1), hip=(4, 0, 0), chest=(12, 0, 14), head=(-2, 0, -6), ar=(18, -3, 20), er=(1, -0.5, 0), aim=(0.55, -0.75, 0.9), fr=(3, -7, 0), fl=(3, 5, 2))
 DOWNWARD = dict(BOOK, root=(0, 7, -9), hip=(-16, 0, 0), chest=(-24, 0, -16), head=(8, 0, 6), ar=(1, 27, -6), er=(1, -0.3, 0), aim=(0, 1, -0.45), fr=(3, -14, 0), pr=25, fl=(3, 14, 0))
 # the rule decides the hit 0.35 s after the click: 0.35 / 1.0 is where the ruler comes down
@@ -386,6 +443,27 @@ def tapping(t):
 
 
 clip("Teacher_Menu", 3.2, tapping)
+
+
+# a hit costs the teacher 2.5 s: wiping the ruler on the sleeve and looking pleased. The swing itself covers the first 0.65 s
+WIPE = dict(T_STAND, al=(1, 15, -13), el=(1, -0.2, -0.6), ar=(3, 21, 0), er=(1, -0.3, -0.5), aim=(-0.75, 0.55, 0.5), chest=(-2, 0, 4), head=(-8, 0, -6))
+
+
+def wiping(t):
+    k = min(1, t / 0.2, (1 - t) / 0.14)
+    k = k * k * (3 - 2 * k)
+    stroke = wave(t, 5)
+    return add(mix(T_STAND, add(WIPE, ar=(2.5 * stroke, 0, 1.5 * stroke), al=(1.5 * stroke, 0, 0), chest=(0, 0, 2 * stroke)), k), head=(6 * max(0, wave(t, 1, -0.45)), 5 * k * wave(t, 2), 0), root=(0, 0, 0.5 * wave(t, 5)))
+
+
+clip("Teacher_Wipe", 2.5, wiping)
+clip("Teacher_Look", 3.0, keys((0, T_STAND), (0.16, add(T_STAND, head=(-2, 0, 36), chest=(0, 0, 14))), (0.34, add(T_STAND, head=(-4, 5, 40), chest=(0, 0, 14))), (0.55, add(T_STAND, head=(-2, 0, -36), chest=(0, 0, -14))),
+                                (0.68, add(T_STAND, head=(-4, -5, -40), chest=(0, 0, -14), ar=(-3, 9, 8), aim=(-0.4, -0.3, 1.2))), (0.76, add(T_STAND, head=(-4, -5, -38), chest=(0, 0, -14), ar=(-3, 9, 6), aim=(-0.4, 0, 0.9))), (1, T_STAND)))
+clip("Place", 0.7, keys((0, dict(T_STAND, ar=(13, 13, -13), aim=(0, 0, 0.01))), (0.32, dict(T_STAND, root=(0, 5, -9), hip=(-16, 0, 0), chest=(-14, 0, -10), head=(8, 0, 4), ar=(4, 25, -8), aim=(0.3, 1, 0), fr=(3, -9, 0), pr=18, fl=(3, 9, 0))),
+                         (0.6, dict(T_STAND, root=(0, 1, 0), chest=(6, 0, 4), head=(4, 0, 0))), (1, T_STAND)))
+KICK_READY = dict(T_STAND, root=(2, -3, -4), hip=(-6, 0, 0), chest=(-4, 0, -8), fr=(3, -18, 10), pr=45, fl=(1, 0, 0), ar=(15, 8, -12), al=(6, 12, -10))
+KICK_OUT = dict(T_STAND, root=(2, 1, -1), hip=(12, 0, 0), chest=(10, 0, 8), head=(-8, 0, 0), fr=(1, 27, 20), pr=-30, fl=(1, 0, 0), ar=(15, -6, -10), al=(4, 14, -8))
+clip("Kick", 0.9, keys((0, dict(T_STAND)), (0.3, KICK_READY), (0.44, KICK_OUT), (0.55, add(KICK_OUT, fr=(0, -2, -2))), (0.8, dict(T_STAND, root=(0, 0, -2))), (1, dict(T_STAND))))
 
 
 if __name__ == "__main__":

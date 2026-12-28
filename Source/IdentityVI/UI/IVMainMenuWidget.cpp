@@ -68,7 +68,7 @@ void UIVMainMenuWidget::NativeOnInitialized()
 	Size->AddChild(Column);
 
 	Sections.Add(IVUI::AddImage(Tree, *Column, TEXT("Logo"), FVector2D(620.f, 232.5f)));
-	Sections.Add(IVUI::AddText(Tree, *Column, TEXT("The library is closed. Five computers, one password, and a teacher who never misses a sound."), 15, IVUI::TextColor, 24.f));
+	Sections.Add(IVUI::AddText(Tree, *Column, TEXT("The library is closed. Four computers, one password, and a teacher who never misses a sound."), 15, IVUI::TextColor, 24.f));
 
 	UHorizontalBox* Player = IVUI::AddRow(Tree, *Column, 14.f);
 	Sections.Add(Player);

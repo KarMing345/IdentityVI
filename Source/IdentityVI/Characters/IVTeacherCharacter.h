@@ -14,6 +14,9 @@ class IDENTITYVI_API AIVTeacherCharacter : public AIVCharacterBase
 	GENERATED_BODY()
 
 public:
+	/** 刚打中人，正在擦戒尺。只用于动作。 */
+	bool IsGloating() const;
+
 	AIVTeacherCharacter();
 
 	virtual void PossessedBy(AController* NewController) override;
@@ -63,4 +66,6 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "IV") TObjectPtr<UStaticMeshComponent> Ruler;
 	bool bAttacking = false;
 	FTimerHandle AttackTimer;
+
+	double LastHitTime = -100.0;
 };

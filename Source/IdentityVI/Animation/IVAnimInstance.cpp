@@ -10,10 +10,13 @@
 #include "Components/IVInteractionComponent.h"
 #include "Components/IVStudentStatusComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Core/IVGameState.h"
 #include "Core/IVTypes.h"
+#include "Engine/World.h"
 #include "Interactables/IVComputerTerminal.h"
 #include "Interactables/IVDetentionChair.h"
 #include "Interactables/IVExitDoor.h"
+#include "Interactables/IVProps.h"
 
 namespace
 {
@@ -31,12 +34,25 @@ namespace
 		float MaxRate;
 	};
 	const FGait Gaits[] = {
-		{ TEXT("SneakWalk"), 72.f, 1.7f },
-		{ TEXT("Teacher_Run"), 267.f, 1.3f },
-		{ TEXT("Run"), 278.f, 1.25f },
+		// GroundSpeed = 2 * reach / (stance * 秒数)，数值见 moves.py
+		{ TEXT("SneakWalk"), 128.f, 1.7f },
+		{ TEXT("Teacher_Run"), 329.f, 1.4f },
+		{ TEXT("Run"), 355.f, 1.5f },
 		{ TEXT("Walk"), 59.f, 2.2f },
-		{ TEXT("Crawl"), 24.f, 1.9f },
+		{ TEXT("Crawl"), 36.f, 1.9f },
 	};
+
+	bool IsGait(const FString& Name)
+	{
+		for (const FGait& Gait : Gaits)
+		{
+			if (Name.EndsWith(Gait.Suffix))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
 
 	float GetPlayRate(const FString& Name, float Speed, float Scale)
 	{
@@ -73,6 +89,8 @@ struct FIVAnimProxy : public FAnimInstanceProxy
 	FIVAnimLayer Carry;
 	FIVAnimLayer Action;
 	float ActionLegWeight = 0.f;
+	FVector2f Lean = FVector2f::ZeroVector;
+	FVector2f Look = FVector2f::ZeroVector;
 
 	virtual bool Evaluate(FPoseContext& Output) override
 	{
@@ -86,10 +104,31 @@ struct FIVAnimProxy : public FAnimInstanceProxy
 		Mix(Output, Carry, Smooth(Carry.Weight), 0.f);
 		const float ActionWeight = Smooth(Action.Weight);
 		Mix(Output, Action, ActionWeight, ActionWeight * ActionLegWeight);
+		// 角色朝 +Y，右手在 -X
+		Turn(Output, TEXT("head"), FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(Look.Y)) * FQuat(FVector::XAxisVector, FMath::DegreesToRadians(Look.X)));
+		Turn(Output, TEXT("root"), FQuat(FVector::YAxisVector, -FMath::DegreesToRadians(Lean.Y)) * FQuat(FVector::XAxisVector, FMath::DegreesToRadians(Lean.X)));
 		return true;
 	}
 
 private:
+	/** 在模型空间里转动一根骨头，子骨头跟着转。 */
+	static void Turn(FPoseContext& Output, const TCHAR* BoneName, const FQuat& Rotation)
+	{
+		const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
+		const int32 PoseIndex = Bones.GetPoseBoneIndexForBoneName(BoneName);
+		const FCompactPoseBoneIndex Bone = PoseIndex == INDEX_NONE ? FCompactPoseBoneIndex(INDEX_NONE) : Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(PoseIndex));
+		if (!Bone.IsValid())
+		{
+			return;
+		}
+		FQuat Parent = FQuat::Identity;
+		for (FCompactPoseBoneIndex Up = Output.Pose.GetParentBoneIndex(Bone); Up.IsValid(); Up = Output.Pose.GetParentBoneIndex(Up))
+		{
+			Parent = Output.Pose[Up].GetRotation() * Parent;
+		}
+		Output.Pose[Bone].SetRotation((Parent.Inverse() * Rotation * Parent * Output.Pose[Bone].GetRotation()).GetNormalized());
+	}
+
 	static void Mix(FPoseContext& Output, const FIVAnimLayer& Layer, float UpperWeight, float LegWeight)
 	{
 		if (!Layer.Sequence || FMath::Max(UpperWeight, LegWeight) <= UE_KINDA_SMALL_NUMBER)
@@ -143,14 +182,14 @@ void UIVAnimInstance::NativeInitializeAnimation()
 	// 换职业模型时会重新初始化；先读好，对局中就不会卡顿
 	if (Cast<AIVTeacherCharacter>(TryGetPawnOwner()))
 	{
-		for (const TCHAR* Name : { TEXT("Teacher_Idle"), TEXT("Teacher_Walk"), TEXT("Teacher_Run"), TEXT("Attack"), TEXT("RollCall"), TEXT("NoRunning"), TEXT("Grab"), TEXT("Carry"), TEXT("Stunned"), TEXT("Push") })
+		for (const TCHAR* Name : { TEXT("Teacher_Idle"), TEXT("Teacher_Walk"), TEXT("Teacher_Run"), TEXT("Attack"), TEXT("RollCall"), TEXT("NoRunning"), TEXT("Grab"), TEXT("Carry"), TEXT("Stunned"), TEXT("Push"), TEXT("Kick"), TEXT("Place"), TEXT("Vault"), TEXT("Teacher_Wipe"), TEXT("Teacher_Look"), TEXT("Teacher_Menu") })
 		{
 			Find(Name);
 		}
 	}
 	else if (Cast<AIVStudentCharacter>(TryGetPawnOwner()))
 	{
-		for (const TCHAR* Name : { TEXT("Idle"), TEXT("Walk"), TEXT("Sneak"), TEXT("SneakWalk"), TEXT("Hack"), TEXT("Help"), TEXT("Keypad"), TEXT("Push"), TEXT("Vault"), TEXT("Hit"), TEXT("Down"), TEXT("Crawl"), TEXT("Carried"), TEXT("Detained") })
+		for (const TCHAR* Name : { TEXT("Idle"), TEXT("Walk"), TEXT("Sneak"), TEXT("SneakWalk"), TEXT("Hack"), TEXT("Help"), TEXT("Keypad"), TEXT("Push"), TEXT("Vault"), TEXT("Hit"), TEXT("Down"), TEXT("Crawl"), TEXT("Carried"), TEXT("Detained"), TEXT("Hurt_Idle"), TEXT("Hurt_Run"), TEXT("Fall"), TEXT("GetUp"), TEXT("Freed"), TEXT("Cheer"), TEXT("Look") })
 		{
 			Find(Name);
 		}
@@ -171,7 +210,16 @@ FName UIVAnimInstance::ChooseBase(const AIVCharacterBase& Character, float Speed
 		}
 		if (Object && !Teacher->GetCarriedStudent())
 		{
-			return TEXT("Push");
+			return Object->IsA<AIVBookCart>() ? TEXT("Kick") : TEXT("Push");
+		}
+		if (Teacher->IsGloating())
+		{
+			return TEXT("Teacher_Wipe");
+		}
+		const AIVGameState* Match = GetWorld()->GetGameState<AIVGameState>();
+		if (!bMoving && Match && Match->GetPhase() == EIVMatchPhase::Preparing)
+		{
+			return TEXT("Teacher_Menu");	// 等上课铃，不耐烦地敲戒尺
 		}
 		return !bMoving ? TEXT("Teacher_Idle") : Speed > RunSpeed ? TEXT("Teacher_Run") : TEXT("Teacher_Walk");
 	}
@@ -208,6 +256,10 @@ FName UIVAnimInstance::ChooseBase(const AIVCharacterBase& Character, float Speed
 	{
 		return bMoving ? TEXT("SneakWalk") : TEXT("Sneak");
 	}
+	if (Student->GetStatus()->GetState() == EIVStudentState::Warned && (!bMoving || Speed > RunSpeed))
+	{
+		return bMoving ? TEXT("Hurt_Run") : TEXT("Hurt_Idle");
+	}
 	return !bMoving ? FName(TEXT("Idle")) : Speed > RunSpeed ? Student->GetMoveName(TEXT("Run")) : FName(TEXT("Walk"));
 }
 
@@ -225,11 +277,14 @@ void UIVAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	{
 		if (UAnimSequence* Sequence = Find(Wanted))
 		{
+			// 走和跑之间切换时，保持同一只脚在前面
+			const bool bSameStep = Base.Num() && IsGait(Wanted.ToString()) && IsGait(Base.Last().Sequence->GetName());
+			const float Phase = bSameStep ? Base.Last().Time / Base.Last().Sequence->GetPlayLength() : 0.f;
 			FIVAnimLayer& Layer = Base.AddDefaulted_GetRef();
 			Layer.Sequence = Sequence;
 			Layer.Weight = Base.Num() == 1 ? 1.f : 0.f;
 			// 同一画面里的几个人不要整齐划一
-			Layer.Time = BaseName.IsNone() ? FMath::Frac(GetUniqueID() * 0.37f) * Sequence->GetPlayLength() : 0.f;
+			Layer.Time = BaseName.IsNone() ? FMath::Frac(GetUniqueID() * 0.37f) * Sequence->GetPlayLength() : Phase * Sequence->GetPlayLength();
 		}
 		BaseName = Wanted;
 		static const bool bTesting = FParse::Param(FCommandLine::Get(), TEXT("IVSmoke"));
@@ -257,9 +312,12 @@ void UIVAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	Carry.Weight = FMath::Clamp(Carry.Weight + (bCarrying ? 1.f : -1.f) * DeltaSeconds / 0.25f, 0.f, 1.f);
 	Advance(Carry, DeltaSeconds);
 
+	UpdateLean(*Character, Speed, DeltaSeconds);
+	UpdateExtras(*Character, Speed, DeltaSeconds);
 	if (Action.Sequence)
 	{
-		Advance(Action, DeltaSeconds);
+		Advance(Action, FreezeLeft > 0.f ? 0.f : DeltaSeconds);
+		FreezeLeft = FMath::Max(0.f, FreezeLeft - DeltaSeconds);
 		const bool bEnding = bActionStopping || Action.Time > Action.Sequence->GetPlayLength() - ActionOutSeconds;
 		Action.Weight = FMath::Clamp(Action.Weight + (bEnding ? -DeltaSeconds / ActionOutSeconds : DeltaSeconds / ActionInSeconds), 0.f, 1.f);
 		if (bEnding && Action.Weight <= 0.f)
@@ -273,6 +331,82 @@ void UIVAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	Proxy.Carry = Carry;
 	Proxy.Action = Action;
 	Proxy.ActionLegWeight = bActionFullBody ? 1.f : Still;
+	Proxy.Lean = Lean;
+	Proxy.Look = Look;
+}
+
+void UIVAnimInstance::UpdateLean(const AIVCharacterBase& Character, float Speed, float DeltaSeconds)
+{
+	const float Yaw = static_cast<float>(Character.GetActorRotation().Yaw);
+	const float Seconds = FMath::Max(DeltaSeconds, 0.001f);
+	const float TurnRate = FMath::FindDeltaAngleDegrees(LastYaw, Yaw) / Seconds;
+	const float Acceleration = (Speed - LastSpeed) / Seconds;
+	LastYaw = Yaw;
+	LastSpeed = Speed;
+
+	FVector2f WantedLean = FVector2f::ZeroVector;
+	FVector2f WantedLook = FVector2f::ZeroVector;
+	const FString Name = BaseName.ToString();
+	const bool bUpright = Name.EndsWith(TEXT("Idle")) || Name == TEXT("Sneak") || (IsGait(Name) && Name != TEXT("Crawl"));
+	if (bUpright)
+	{
+		WantedLean.X = FMath::Clamp(Acceleration * -0.006f, -7.f, 7.f);
+		WantedLean.Y = FMath::Clamp(TurnRate * Speed * 0.00006f, -9.f, 9.f);
+		const FRotator Aim = Character.GetBaseAimRotation();
+		const float Side = FMath::FindDeltaAngleDegrees(Yaw, static_cast<float>(Aim.Yaw));
+		if (FMath::Abs(Side) < 120.f)	// 镜头在正面时不要扭断脖子
+		{
+			WantedLook = FVector2f(FMath::Clamp(static_cast<float>(FRotator::NormalizeAxis(Aim.Pitch)) * 0.5f, -14.f, 18.f), FMath::Clamp(Side, -45.f, 45.f));
+		}
+	}
+	Lean = FVector2f(FMath::Vector2DInterpTo(FVector2D(Lean), FVector2D(WantedLean), DeltaSeconds, 9.f));
+	Look = FVector2f(FMath::Vector2DInterpTo(FVector2D(Look), FVector2D(WantedLook), DeltaSeconds, 7.f));
+}
+
+void UIVAnimInstance::UpdateExtras(const AIVCharacterBase& Character, float Speed, float DeltaSeconds)
+{
+	const AIVTeacherCharacter* Teacher = Cast<AIVTeacherCharacter>(&Character);
+	const bool bCarrying = Teacher && Teacher->GetCarriedStudent();
+	if (bWasCarrying && !bCarrying && !Teacher->IsDizzy())
+	{
+		PlayAction(TEXT("Place"));
+	}
+	bWasCarrying = bCarrying;
+
+	// 电脑破解完成：站着的人小小庆祝一下。“离开”和“完成”可能不在同一帧到达
+	const UIVInteractableComponent* Target = Character.GetInteraction()->GetActiveTarget();
+	if (const AIVComputerTerminal* Terminal = Target ? Cast<AIVComputerTerminal>(Target->GetOwner()) : nullptr)
+	{
+		LastTerminal = Terminal;
+		SinceHack = 0.f;
+	}
+	else if (LastTerminal.IsValid())
+	{
+		SinceHack += DeltaSeconds;
+		const bool bDone = LastTerminal->IsCompleted();
+		if (bDone && !Teacher && Speed < MovingSpeed && !Action.Sequence)
+		{
+			PlayAction(TEXT("Cheer"));
+		}
+		if (bDone || SinceHack > 0.5f)
+		{
+			LastTerminal.Reset();
+		}
+	}
+
+	const bool bIdle = BaseName == TEXT("Idle") || BaseName == TEXT("Teacher_Idle");
+	if (!bIdle && bLookingAround)
+	{
+		StopAction();
+		bLookingAround = false;
+	}
+	IdleSeconds = bIdle && !Action.Sequence ? IdleSeconds + DeltaSeconds : 0.f;
+	if (IdleSeconds > NextLookAround)
+	{
+		PlayAction(Teacher ? TEXT("Teacher_Look") : TEXT("Look"));
+		bLookingAround = true;
+		NextLookAround = FMath::FRandRange(6.f, 12.f);
+	}
 }
 
 void UIVAnimInstance::PlayAction(FName Name, bool bFullBody)
@@ -285,6 +419,8 @@ void UIVAnimInstance::PlayAction(FName Name, bool bFullBody)
 		Action.bLoop = false;
 		bActionFullBody = bFullBody;
 		bActionStopping = false;
+		bLookingAround = false;
+		FreezeLeft = 0.f;
 	}
 }
 

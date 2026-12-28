@@ -17,6 +17,8 @@ namespace IVFeedback
 	void Play2D(const UObject* WorldContext, const TCHAR* Name, float Volume = 1.f);
 	void PlayAt(const AActor& Source, const TCHAR* Name, float Radius = 2000.f, float Volume = 1.f);
 
+	/** 打中的一瞬间，动作停顿一下。 */
+	void FreezeAction(const ACharacter& Character, float Seconds);
 	/** 播放一次 /Game/IVI/Anims/A_<Name>；基础动作由 UIVAnimInstance 自己选。 */
 	void PlayAction(const ACharacter& Character, FName Name, bool bFullBody = false);
 	void StopAction(const ACharacter& Character);

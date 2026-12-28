@@ -68,7 +68,7 @@ void UIVInteractionComponent::RequestStart()
 bool UIVInteractionComponent::TryStartTap()
 {
 	UIVInteractableComponent* Target = FindBestTarget();
-	if (!Target || !Target->IsTap())
+	if (!Target || !Target->IsOnePress(GetCharacter()))
 	{
 		return false;
 	}

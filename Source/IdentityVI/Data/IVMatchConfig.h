@@ -24,7 +24,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Match") float ResultSeconds = 15.f;
 
 	// ---- 电脑 ----
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Terminal") int32 TerminalCount = 5;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Terminal") int32 TerminalCount = 4;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Terminal") float TerminalMinDistance = 1500.f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Terminal") float DecodeSeconds = 80.f;
 	/** 同修人数 1、2、3 时，每个人的效率。 */
@@ -43,11 +43,12 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Calibration") float CalibrationRevealSeconds = 4.f;
 
 	// ---- 出口 ----
-	/** 集齐多少位密码后键盘通电。改成 4 即允许学生猜最后一位（见 GDD 第 11 节）。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Exit") int32 MinDigitsToAttempt = 5;
+	/** 集齐多少位密码后键盘通电。改成比电脑少 1 即允许学生猜最后一位（见 GDD 第 11 节）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Exit") int32 MinDigitsToAttempt = 4;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Exit") float SecondsPerDigit = 2.5f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Exit") float WrongDigitLockSeconds = 3.f;
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Exit") float VentEscapeSeconds = 3.f;
+	/** 0 = 按一次 E 立刻逃脱。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Exit") float VentEscapeSeconds = 0.f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Exit") int32 VentMinTerminals = 2;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Exit") float VentCloseSeconds = 2.f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Exit") float VentReopenSeconds = 30.f;

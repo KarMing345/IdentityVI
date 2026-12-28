@@ -55,6 +55,14 @@ namespace IVFeedback
 		}
 	}
 
+	void FreezeAction(const ACharacter& Character, float Seconds)
+	{
+		if (UIVAnimInstance* Anim = Cast<UIVAnimInstance>(Character.GetMesh()->GetAnimInstance()))
+		{
+			Anim->FreezeAction(Seconds);
+		}
+	}
+
 	void StopAction(const ACharacter& Character)
 	{
 		if (UIVAnimInstance* Anim = Cast<UIVAnimInstance>(Character.GetMesh()->GetAnimInstance()))

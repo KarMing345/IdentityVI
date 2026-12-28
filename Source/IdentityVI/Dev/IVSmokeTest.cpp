@@ -293,7 +293,7 @@ void UIVSmokeTest::CheckSetup()
 	FParse::Value(FCommandLine::Get(), TEXT("IVStudents="), WantedStudents);
 	Expect(Students.Num() == WantedStudents, FString::Printf(TEXT("%d students spawned"), WantedStudents));
 	Expect(Chair && Door, TEXT("map has a chair and a door"));
-	Expect(Terminals.Num() == 5, TEXT("five terminals enabled"));
+	Expect(Terminals.Num() == 4, TEXT("four terminals enabled"));
 	for (int32 A = 0; A < Terminals.Num(); ++A)
 	{
 		for (int32 B = A + 1; B < Terminals.Num(); ++B)
@@ -612,8 +612,8 @@ void UIVSmokeTest::BuildMechanicsSteps()
 	Steps.Add({ TEXT("another vent opens later"),
 		[=, this] { GiveOrders(TEXT("Teacher=")); PlaceNear(Teacher, TeacherHome, 0.0); },
 		[=] { return OpenVent() && OpenVent() != First->Get(); } });
-	Steps.Add({ TEXT("last student escapes through the vent"),
-		[=, this] { PlaceNear(Scholar, OpenVent()->GetActorLocation(), 120.0); GiveOrders(TEXT("Scholar=Interact")); },
+	Steps.Add({ TEXT("last student escapes through the vent with one press"),
+		[=, this] { PlaceNear(Scholar, OpenVent()->GetActorLocation(), 120.0); GiveOrders(TEXT("Scholar=Tap")); },
 		[=]
 		{
 			return Scholar->GetStatus()->GetState() == EIVStudentState::Escaped && Match->GetPhase() == EIVMatchPhase::Finished

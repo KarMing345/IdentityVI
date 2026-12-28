@@ -322,7 +322,7 @@ namespace IVUI
 	{
 		struct FStep { const TCHAR* Icon; const TCHAR* Title; const TCHAR* Detail; FLinearColor Color; };
 		const FStep Steps[] = {
-			{ TEXT("IconComputer"), TEXT("Hack 5 computers"), TEXT("Follow the blue markers. Each one gives a digit."), Sky },
+			{ TEXT("IconComputer"), TEXT("Hack 4 computers"), TEXT("Follow the blue markers. Each one gives a digit."), Sky },
 			{ TEXT("IconQuiet"), TEXT("Stay quiet"), TEXT("Running fills the noise bar. When it is full, the teacher sees you."), Lamp },
 			{ TEXT("IconHelp"), TEXT("Help each other"), TEXT("Heal, and rescue friends from the red chairs."), Mint },
 			{ TEXT("IconExit"), TEXT("Type the password"), TEXT("Two or more students must get out."), Teal },

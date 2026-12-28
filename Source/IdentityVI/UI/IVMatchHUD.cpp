@@ -98,7 +98,7 @@ namespace
 		}
 		if (Target.IsA<AIVVent>())
 		{
-			return { TEXT("IconVent"), bTeacher ? TEXT("Shut the vent") : TEXT("Escape through the vent") };
+			return { TEXT("IconVent"), bTeacher ? TEXT("Shut the vent") : TEXT("Escape through the vent"), bTeacher };
 		}
 		if (const AIVStudentCharacter* Student = Cast<AIVStudentCharacter>(&Target))
 		{
@@ -463,7 +463,7 @@ void AIVMatchHUD::DrawIntro(const AIVPlayerState& Own)
 	const bool bTeacher = Own.GetTeam() == EIVTeam::Teacher;
 	Label(TEXT("Tonight you are"), X + 205.f, Y + 36.f, 14.f, Muted, 0.f, false);
 	Label(FString(Look.Name).ToUpper(), X + 205.f, Y + 72.f, 28.f, Cream);
-	Label(bTeacher ? TEXT("Catch students and seat them in the red chairs") : TEXT("Hack 5 computers, then type the password at an exit"), X + 205.f, Y + 113.f, 14.f, Lamp, 0.f, false);
+	Label(bTeacher ? FString(TEXT("Catch students and seat them in the red chairs")) : FString::Printf(TEXT("Hack %d computers, then type the password at an exit"), UIVMatchConfig::Get(this).TerminalCount), X + 205.f, Y + 113.f, 14.f, Lamp, 0.f, false);
 	const float KeyWidth = Key(TEXT("Q"), X + 205.f, Y + 152.f, 13.f);
 	const float After = X + 205.f + KeyWidth + 10.f;
 	const float QWidth = Label(Look.AbilityQ, After, Y + 152.f, 12.f, Cream, 0.f, false);
@@ -573,6 +573,8 @@ void AIVMatchHUD::DrawTopBar(const AIVGameState& Match, const AIVPlayerState& Ow
 
 void AIVMatchHUD::DrawPlayers(const AIVGameState& Match, const AIVPlayerState& Own)
 {
+	// 老师只看得到每个学生的状态，看不到他们在哪里做什么、治疗到几成
+	const bool bTeacher = Own.GetTeam() == EIVTeam::Teacher;
 	float Y = 74.f;
 	for (const APlayerState* Player : Match.PlayerArray)
 	{
@@ -594,14 +596,14 @@ void AIVMatchHUD::DrawPlayers(const AIVGameState& Match, const AIVPlayerState& O
 			{
 				Sweep(TEXT("Ring"), 62.f, Y, 41.f, Student->GetStatus()->GetDetentionProgress(), Coral);
 			}
-			else if (StudentState == EIVStudentState::Downed)
+			else if (StudentState == EIVStudentState::Downed && !bTeacher)
 			{
 				Sweep(TEXT("Ring"), 62.f, Y, 41.f, Student->GetHealTarget()->GetProgress(), Mint);
 			}
 		}
 		// 没事的时候，这一行改成显示正在做什么
 		const AIVStudentCharacter* Body = State->GetPawn<AIVStudentCharacter>();
-		const FString Activity = Body && !bUrgent ? DescribeActivity(*Body) : FString();
+		const FString Activity = Body && !bUrgent && !bTeacher ? DescribeActivity(*Body) : FString();
 		const FString Name = State->GetPlayerName();
 		const float NameWidth = Label(Name.Len() > 13 ? Name.Left(12) + TEXT("...") : Name, 110.f, Y - 12.f, 14.f, Cream);
 		if (State == &Own)

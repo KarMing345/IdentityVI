@@ -202,14 +202,24 @@ void AIVStudentCharacter::PlayStateVisuals(EIVStudentState OldState, EIVStudentS
 	switch (NewState)
 	{
 	case EIVStudentState::Healthy:
-		break;	// 刚治好，不打断正在做的动作
+		if (OldState == EIVStudentState::Warned && !Interaction->GetActiveTarget())
+		{
+			IVFeedback::PlayAction(*this, TEXT("Cheer"));	// 刚治好；正在做别的事就不打断
+		}
+		break;
 	case EIVStudentState::Warned:
 		if (OldState == EIVStudentState::Healthy)
 		{
 			IVFeedback::PlayAction(*this, TEXT("Hit"));
-			break;
 		}
-		[[fallthrough]];
+		else
+		{
+			IVFeedback::PlayAction(*this, OldState == EIVStudentState::Downed ? TEXT("GetUp") : TEXT("Freed"));
+		}
+		break;
+	case EIVStudentState::Downed:
+		IVFeedback::PlayAction(*this, TEXT("Fall"), true);
+		break;
 	default:
 		IVFeedback::StopAction(*this);
 		break;

@@ -69,6 +69,8 @@ public:
 	bool CanInteract(const AIVCharacterBase& Character) const;
 	bool IsInRange(const AIVCharacterBase& Character) const;
 	bool IsTap() const { return GetRules()->IsTapInteraction(); }
+	/** 对这个角色来说按一次就够：按一次的动作，或按下立即完成。 */
+	bool IsOnePress(const AIVCharacterBase& Character) const { return IsTap() || GetRules()->GetInteractSeconds(Character) <= 0.f; }
 	bool HasLineOfSight(const AIVCharacterBase& Character) const;
 
 	/** 0–1，所有客户端可读，用于进度条。 */

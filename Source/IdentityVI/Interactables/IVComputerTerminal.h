@@ -4,7 +4,7 @@
 #include "Interactables/IVInteractable.h"
 #include "IVComputerTerminal.generated.h"
 
-/** 电脑。地图放 9 台，GameMode 每局启用 5 台。对应哪一位密码只有服务器知道。 */
+/** 电脑。地图放 9 台，GameMode 每局启用 4 台。对应哪一位密码只有服务器知道。 */
 class UAudioComponent;
 class UPointLightComponent;
 

@@ -42,6 +42,8 @@ public:
 	virtual bool CanAct() const;
 	/** 被书车砸晕；所有客户端都知道。 */
 	bool IsDizzy() const { return IsSpeedModifierActive() && SpeedModifier.bDizzy; }
+	/** 被定住但没有晕：攻击后的硬直、开局等待。 */
+	bool IsHeldStill() const { return IsSpeedModifierActive() && SpeedModifier.Multiplier <= 0.f && !SpeedModifier.bDizzy; }
 	/** 技能放出时的动作，在每个客户端播放。 */
 	virtual void PlayAbilityVisuals(uint8 Slot) const {}
 

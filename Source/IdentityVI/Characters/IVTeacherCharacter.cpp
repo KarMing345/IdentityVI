@@ -75,6 +75,11 @@ bool AIVTeacherCharacter::CanAct() const
 	return Super::CanAct() && !bAttacking;	// 挥击途中不能抱人、放技能
 }
 
+bool AIVTeacherCharacter::IsGloating() const
+{
+	return IsHeldStill() && GetWorld()->GetTimeSeconds() - LastHitTime < 4.0;
+}
+
 bool AIVTeacherCharacter::CanAttack() const
 {
 	return CanAct() && !CarriedStudent;
@@ -116,6 +121,8 @@ void AIVTeacherCharacter::MulticastAttackStarted_Implementation()
 void AIVTeacherCharacter::MulticastAttackLanded_Implementation(AIVStudentCharacter* Victim)
 {
 	OnAttackLanded(Victim);
+	LastHitTime = GetWorld()->GetTimeSeconds();
+	IVFeedback::FreezeAction(*this, 0.09f);
 	IVFeedback::PlayAt(*this, TEXT("Hit"), 2500.f);
 }
 
