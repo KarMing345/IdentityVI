@@ -1,20 +1,12 @@
 #pragma once
 
 #include "Components/ActorComponent.h"
+#include "Core/IVTypes.h"
 #include "CoreMinimal.h"
 #include "IVInteractionComponent.generated.h"
 
 class AIVCharacterBase;
 class UIVInteractableComponent;
-
-/** 哪个按键：E 负责大多数东西，空格只负责破解。 */
-UENUM()
-enum class EIVInteractKey : uint8
-{
-	Any,
-	Use,
-	Hack
-};
 
 /** 角色这一侧的交互：本地找目标，向服务器发出"开始 / 停止"请求。 */
 UCLASS(ClassGroup = (IV))
@@ -36,10 +28,10 @@ public:
 	/** 由输入调用。 */
 	void RequestStart(EIVInteractKey Key = EIVInteractKey::Any);
 	/** 跑向柜台时稍早按下也算数：在这段时间内一碰到"按一次"的目标就开始。返回 true 表示已经开始。 */
-	bool TryStartTap();
+	bool TryStartTap(EIVInteractKey Key);
 	void RequestStop(EIVInteractKey Key = EIVInteractKey::Any);
-	/** 本地每帧调用：空格是否按着。松开或一移动就停，要重新按才会再开始。 */
-	void UpdateHackKey(bool bDown);
+	/** 本地每帧调用：鼠标左键是否按着。松开或一移动就停，要重新按才会再开始。 */
+	void UpdateHoldKey(bool bDown);
 
 	/** 站在门的键盘前时，由 UI 数字键调用。 */
 	UFUNCTION(Server, Reliable, BlueprintCallable, Category = "IV") void ServerSubmitDigit(uint8 Digit);
@@ -58,8 +50,8 @@ private:
 	UPROPERTY(Replicated) TObjectPtr<UIVInteractableComponent> ActiveTarget;
 	FVector StartLocation = FVector::ZeroVector;
 
-	/** 本地：这一次按住空格进行到哪里。 */
-	enum class EHackHold : uint8 { Released, Waiting, Working, Broken };
-	EHackHold HackHold = EHackHold::Released;
-	double HackRequestTime = 0.0;
+	/** 本地：这一次按住左键进行到哪里。 */
+	enum class EHoldStep : uint8 { Released, Waiting, Working, Broken };
+	EHoldStep HoldStep = EHoldStep::Released;
+	double HoldRequestTime = 0.0;
 };

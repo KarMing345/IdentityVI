@@ -386,13 +386,24 @@ SORE = dict(al=(-9, 13, -13), el=(1, -0.2, -0.6), ar=(4, 3, -24), er=(0.6, -1, 0
 clip("Hurt_Idle", 2.0, lambda t: add(breathe(dict(SORE, root=(-2, -1, -3.5), hip=(-5, -4, 0), chest=(-12, 3, 5), head=(-3, 5, -4), fr=(2, 0, 0), fl=(3, 6, 0), pl=10), 2.2)(t), head=(0, 0, 3 * wave(t))))
 
 
-def limping(t):
-    pose = gait(23, 12, 0.36, 5, dict(hip=(-10, 0, 0), chest=(-11, 0, 5), head=(6, 5, -3)), lambda s: dict(SORE, al=(-9, 13 + s, -13)), low=-3.5, twist=6, toe=45)(t)
-    dip = max(0, wave(t, 1, -0.45)) ** 2       # sinks when the left foot lands
-    return add(pose, root=(0, 0, -3.5 * dip), hip=(0, -5 * dip, 0), chest=(-5 * dip, 3 * dip, 0))
+def limping(good, sore, stance_good, stance_sore, lift, dip, lean):
+    """The right leg carries the weight; the left one only touches the floor for a moment and the body drops onto it.
+    Both feet must have the same speed on the floor: reach / stance is equal."""
+    def at(t):
+        ry, rz, rp = step(t, good, lift, stance_good, 40)
+        ly, lz, lp = step(t + 0.5, sore, lift * 0.45, stance_sore, 18)
+        over = math.cos(2 * math.pi * (t - stance_good / 2))        # 1 over the good leg, -1 over the sore one
+        drop = max(0, -over) ** 1.5
+        swing = -math.cos(2 * math.pi * (t - 0.02))
+        return dict(SORE, root=(-1.5 - 1.5 * over, 0, -4 + dip * over), hip=(lean * 0.5 - 3 * drop, -9 * drop + 2, -3 * swing), chest=(lean - 9 * drop, 9 * drop - 2, 5 + 4 * swing),
+                    head=(-lean * 0.7 + 5 * drop, 4 - 5 * drop, -3), al=(-9, 13, -13 - 2 * drop), ar=(8 + 7 * drop, 3 + 9 * swing, -21 + 7 * drop),
+                    fr=(0, ry, rz), fl=(1, ly, lz), pr=rp, pl=lp + 8, kr=0.15, kl=0.05)
+    return at
 
 
-clip("Hurt_Run", 0.36, limping)
+# speed over the floor = 2 * reach / (stance * seconds), used in IVAnimInstance.cpp
+clip("Hurt_Run", 0.44, limping(26, 17, 0.42, 0.275, 13, 3.6, -10))
+clip("Hurt_Walk", 0.90, limping(13, 8.5, 0.55, 0.36, 6, 2.6, -8))
 
 # single movements between two states
 KNEEL = dict(root=(0, -4, -20), hip=(-8, 0, 0), chest=(-18, 0, 0), head=(-6, 0, 0), ar=(9, 14, -17), al=(9, 14, -17), fr=(2, -16, 1), pr=55, fl=(3, 9, 0), kr=0.3, kl=0.3)
@@ -476,6 +487,8 @@ UPWARD = dict(BOOK, root=(0, -3, 1), hip=(4, 0, 0), chest=(12, 0, 14), head=(-2,
 DOWNWARD = dict(BOOK, root=(0, 7, -9), hip=(-16, 0, 0), chest=(-24, 0, -16), head=(8, 0, 6), ar=(1, 27, -6), er=(1, -0.3, 0), aim=(0, 1, -0.45), fr=(3, -14, 0), pr=25, fl=(3, 14, 0))
 # the rule decides the hit 0.35 s after the click: 0.35 / 1.0 is where the ruler comes down
 clip("Attack", 1.0, keys((0, T_STAND), (0.20, UPWARD), (0.27, add(UPWARD, chest=(3, 0, 3), ar=(0, -2, 1), aim=(0, -0.2, -0.1))), (0.36, DOWNWARD), (0.45, add(DOWNWARD, root=(0, 0, -1), chest=(-3, 0, 0))), (0.62, DOWNWARD), (1, T_STAND)))
+# held up while the attack charges; only the upper body is used, so the teacher can keep walking
+clip("Charge", 0.8, lambda t: add(UPWARD, chest=(4 + wave(t), 0, 4), ar=(0.4 * wave(t, 4), -3, 1 + 0.5 * wave(t, 4, 0.25)), aim=(0, -0.35 + 0.04 * wave(t, 4), 0)))
 WHISTLE = dict(T_STAND, al=(3, 19, 4), el=(1, 0, -0.8), ar=(18, 6, 19), er=(1, 0, -0.5), aim=(0.35, 0.1, 1), chest=(5, 0, 0), head=(-4, 0, 0))
 clip("RollCall", 1.2, keys((0, T_STAND), (0.22, WHISTLE), (0.4, add(WHISTLE, ar=(4, 0, -4), head=(0, 0, 14))), (0.58, add(WHISTLE, head=(0, 0, -14))), (0.78, WHISTLE), (1, T_STAND)))
 POINT = dict(T_STAND, ar=(1, 28, 2), er=(1, -0.2, -0.4), aim=(0, 1, 0.12), chest=(-8, 0, -14), hip=(-5, 0, 0), root=(0, 4, -3), head=(6, 0, 10), fl=(3, 9, 0), fr=(3, -6, 0))

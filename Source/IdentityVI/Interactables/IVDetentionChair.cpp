@@ -4,11 +4,11 @@
 #include "Characters/IVTeacherCharacter.h"
 #include "Components/IVStudentStatusComponent.h"
 #include "Core/IVFeedback.h"
-#include "Core/IVGameMode.h"
 #include "Core/IVPlayerState.h"
 #include "Data/IVMatchConfig.h"
 #include "Data/IVStudentRoleData.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
 #include "EngineUtils.h"
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
@@ -79,6 +79,12 @@ void AIVDetentionChair::Seat(AIVStudentCharacter& Student)
 	Student.GetStatus()->OnStateChanged.AddUniqueDynamic(this, &AIVDetentionChair::HandleOccupantStateChanged);
 	Student.OnDestroyed.AddUniqueDynamic(this, &AIVDetentionChair::HandleOccupantDestroyed);
 	Student.AttachToComponent(SeatPoint, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+	if (APlayerController* Player = Student.GetController<APlayerController>())
+	{
+		// 镜头放在椅子前面的空地，不会贴着墙
+		const FVector ToChair = GetActorLocation() - ExitPoint->GetComponentLocation();
+		Player->ClientSetRotation(FRotator(-12.0, ToChair.Rotation().Yaw, 0.0));
+	}
 	GetWorldTimerManager().SetTimer(TickTimer, this, &AIVDetentionChair::TickDetention, TickInterval, true);
 	OnRep_Occupant();
 
@@ -122,29 +128,15 @@ void AIVDetentionChair::TickDetention()
 {
 	if (Occupant)
 	{
-		const float Scale = IsCampedByTeacher() ? UIVMatchConfig::Get(this).CampTimeScale : 1.f;
+		const float Scale = IsTeacherNear() ? UIVMatchConfig::Get(this).CampTimeScale : 1.f;
 		Occupant->GetStatus()->AdvanceDetention(TickInterval * Scale);
 	}
 }
 
-bool AIVDetentionChair::IsCampedByTeacher() const
+bool AIVDetentionChair::IsTeacherNear() const
 {
-	const UIVMatchConfig& Config = UIVMatchConfig::Get(this);
-	const AIVGameMode* GameMode = GetWorld()->GetAuthGameMode<AIVGameMode>();
-	const AIVTeacherCharacter* Teacher = GameMode ? GameMode->GetTeacher() : nullptr;
-	if (!Teacher || GetDistanceTo(Teacher) > Config.CampRadius)
-	{
-		return false;
-	}
-	// 附近有其他学生时，老师留守是合理的，不减速
-	for (const AIVStudentCharacter* Student : TActorRange<AIVStudentCharacter>(GetWorld()))
-	{
-		if (Student != Occupant && Student->GetStatus()->IsActive() && GetDistanceTo(Student) <= Config.CampStudentRadius)
-		{
-			return false;
-		}
-	}
-	return true;
+	const TActorIterator<AIVTeacherCharacter> Teacher(GetWorld());
+	return Teacher && GetDistanceTo(*Teacher) <= UIVMatchConfig::Get(this).CampRadius;
 }
 
 void AIVDetentionChair::OnRep_Occupant()

@@ -6,6 +6,7 @@
 #include "IVTeacherCharacter.generated.h"
 
 class AIVStudentCharacter;
+class USpotLightComponent;
 class UStaticMeshComponent;
 
 UCLASS()
@@ -28,10 +29,18 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "IV") AIVStudentCharacter* GetCarriedStudent() const { return CarriedStudent; }
 
-	virtual void PlayAbilityVisuals(uint8 Slot) const override;
+	virtual void PlayAbilityVisuals(uint8 Slot, AIVStudentCharacter* Target) override;
 
-	/** 由输入调用：本地先播动作，再请求服务器判定。 */
-	void RequestAttack();
+	/** 由输入调用：点一下 = 普通攻击，按住蓄满再放开 = 蓄力攻击（打得稍远）。 */
+	virtual void OnAttackPressed() override;
+	virtual void OnAttackReleased() override;
+	virtual void CancelAim() override;
+	/** 本地先播动作，再请求服务器判定。 */
+	void RequestAttack(bool bCharged = false);
+	/** 高举着尺蓄力；所有客户端都知道。 */
+	bool IsCharging() const { return bCharging; }
+	/** 本人的蓄力 0–1；短按时一直是 0。 */
+	float GetCharge() const;
 
 	// ---- 仅服务器 ----
 	void PickUp(AIVStudentCharacter& Student);
@@ -41,7 +50,6 @@ public:
 
 protected:
 	virtual float GetBaseSpeed() const override;
-	virtual void OnAttackPressed() override { RequestAttack(); }
 
 	/** 在所有客户端播放挥击动作。 */
 	UFUNCTION(BlueprintImplementableEvent, Category = "IV") void OnAttackStarted();
@@ -51,17 +59,20 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "IV") FName CarrySocket = TEXT("CarrySocket");
 
 private:
-	UFUNCTION(Server, Reliable) void ServerAttack();
+	UFUNCTION(Server, Reliable) void ServerAttack(bool bCharged);
+	UFUNCTION(Server, Reliable) void ServerSetCharging(bool bInCharging);
 	UFUNCTION(NetMulticast, Unreliable) void MulticastAttackStarted();
 	UFUNCTION(NetMulticast, Unreliable) void MulticastAttackLanded(AIVStudentCharacter* Victim);
 	UFUNCTION() void OnRep_CarriedStudent();
 	UFUNCTION() void HandleCarriedStateChanged(EIVStudentState OldState, EIVStudentState NewState);
 	/** 被架子砸晕：三颗星星绕着头顶转，所有人都看得到。 */
 	void TickStunStars(float DeltaSeconds);
+	void TickCharge();
+	void SetCharging(bool bInCharging);
 	bool CanAttack() const;
 	void PlayAttackVisuals();
 	void ResolveAttack();
-	AIVStudentCharacter* FindAttackVictim() const;
+	AIVStudentCharacter* FindAttackVictim(float Range) const;
 
 	UPROPERTY(ReplicatedUsing = OnRep_CarriedStudent) TObjectPtr<AIVStudentCharacter> CarriedStudent;
 	/** 手里的记过簿。 */
@@ -72,6 +83,15 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "IV") TArray<TObjectPtr<UStaticMeshComponent>> StunStars;
 	/** 0 = 看不见，1 = 完全出现。 */
 	float StunShown = 0.f;
+	/** 面前的红光：跟着模型的朝向，墙会挡住，学生在转角前就看得到。 */
+	UPROPERTY(VisibleAnywhere, Category = "IV") TObjectPtr<USpotLightComponent> RedLight;
+
+	UPROPERTY(Replicated) bool bCharging = false;
+	/** 本地：左键从什么时候开始按着；负数 = 没有按。 */
+	double HoldTime = -1.0;
+	/** 服务器：蓄力从什么时候开始。 */
+	double ChargeStartTime = 0.0;
+	bool bChargedSwing = false;
 	bool bAttacking = false;
 	FTimerHandle AttackTimer;
 

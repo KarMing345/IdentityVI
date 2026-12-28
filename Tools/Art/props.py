@@ -351,7 +351,7 @@ def fairy_lights():
 
 
 # ------------------------------------------------------------------ architecture
-def wall_face(u0, u1, windows, doors, vaults, thick, side):
+def wall_face(u0, u1, windows, doors, vaults, thick, side, door_half):
     """
     One visible face of a wall: white paint above a mint-green dado. Local space: u along Y, wall core x in [-thick, 0], room on +X.
     windows / doors / vaults: centres along u. The vault counters are separate models that stand in their openings.
@@ -362,7 +362,7 @@ def wall_face(u0, u1, windows, doors, vaults, thick, side):
         if b - a > 0.5 and z1 - z0 > 0.5:
             parts.append(box(x - t / 2, (a + b) / 2, (z0 + z1) / 2, t, b - a, z1 - z0, mat, c, bevel))
 
-    openings = [(w - L.WINDOW_WIDTH / 2, w + L.WINDOW_WIDTH / 2, L.WINDOW_SILL, L.WINDOW_TOP) for w in windows] + [(d - 150, d + 150, 0, L.DOOR_HEIGHT) for d in doors] + [(v - L.VAULT_HALF - 6, v + L.VAULT_HALF + 6, 0, L.DOOR_HEIGHT) for v in vaults]
+    openings = [(w - L.WINDOW_WIDTH / 2, w + L.WINDOW_WIDTH / 2, L.WINDOW_SILL, L.WINDOW_TOP) for w in windows] + [(d - door_half, d + door_half, 0, L.DOOR_HEIGHT) for d in doors] + [(v - L.VAULT_HALF - 6, v + L.VAULT_HALF + 6, 0, L.DOOR_HEIGHT) for v in vaults]
     cursor = u0
     for a, b, sill, top in sorted(openings) + [(u1, u1, 0, 0)]:
         rect(cursor, a, 0, H)
@@ -449,21 +449,21 @@ def cart_body(rng):
 
 def book_cart():
     rng = random.Random(21)
-    parts = [p.move(0, 115, 0) for p in _flat(cart_body(rng) + book_pile(rng, 0, 0, 170, 2))]
+    parts = [p.move(0, 75, 0) for p in _flat(cart_body(rng) + book_pile(rng, 0, 0, 170, 2))]
     save("SM_BookCart", parts)
     # on its side across the doorway, books spilled over the rest of the gap
-    fallen = [p.move(0, 0, -88).rot("x", 90).rot("y", 7).move(0, 58, 33) for p in _flat(cart_body(random.Random(21)))]
-    for i in range(46):
-        y = rng.uniform(-145, -30)
-        reach = 1 - abs(y + 85) / 75
+    fallen = [p.move(0, 0, -88).rot("x", 90).rot("y", 7).move(0, 18, 33) for p in _flat(cart_body(random.Random(21)))]
+    for i in range(30):
+        y = rng.uniform(-104, -58)
+        reach = 1 - abs(y + 82) / 40
         c = shade(rng.choice(BOOKS), rng.uniform(0.7, 1.3))
         x, z = rng.uniform(-26, 26), rng.uniform(2, 14 + 62 * max(0, reach))
         fallen.append(box(0, 0, 0, rng.uniform(15, 20), rng.uniform(21, 28), rng.uniform(3, 6), "Book", c, 0.7)
                       .rot("x", rng.uniform(-40, 40)).rot("y", rng.uniform(-40, 40)).rot("z", rng.uniform(0, 180)).move(x, y, z))
     for i in range(12):
         fallen.append(box(0, 0, 0, 14, 20, 0.3, "Paper", (0.8, 0.74, 0.6), 0.05).rot("x", rng.uniform(-6, 6)).rot("z", rng.uniform(0, 180))
-                      .move(rng.uniform(-60, 60), rng.uniform(-140, 140), rng.uniform(0.5, 1.4)))
-    fallen.append(extrude([(-140, 0), (-35, 0), (-45, 42), (-85, 66), (-125, 40)], 42, "Book", shade(BOOKS[5], 0.6)))
+                      .move(rng.uniform(-60, 60), rng.uniform(-100, 100), rng.uniform(0.5, 1.4)))
+    fallen.append(extrude([(-104, 0), (-58, 0), (-62, 40), (-80, 56), (-98, 36)], 42, "Book", shade(BOOKS[5], 0.6)))
     save("SM_BookCartDropped", fallen)
 
 
@@ -541,7 +541,7 @@ def architecture():
             for face in ((side,) if side else (1, -1)):
                 win, dr, vt = ([p for p in places if a <= p <= b] for places in (windows, gaps, L.vaults_on(run)))
                 thick = 30 if side else 10
-                parts = list(_flat(wall_face(a, b, win, dr, vt, thick, face)))
+                parts = list(_flat(wall_face(a, b, win, dr, vt, thick, face, L.EXIT_HALF if side else L.INNER_DOOR_HALF)))
                 base = 10 if side else 10
                 for p in parts:
                     if vertical:

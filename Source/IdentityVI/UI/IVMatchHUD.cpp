@@ -2,6 +2,7 @@
 
 #include "Abilities/IVAbility.h"
 #include "CanvasItem.h"
+#include "Characters/IVEffectsComponent.h"
 #include "Characters/IVFootprints.h"
 #include "Characters/IVStudentCharacter.h"
 #include "Characters/IVTeacherCharacter.h"
@@ -80,11 +81,11 @@ namespace
 	{
 		if (Target.IsA<AIVComputerTerminal>())
 		{
-			return { TEXT("IconComputer"), TEXT("Hack the computer"), true, TEXT("Space") };
+			return { TEXT("IconComputer"), TEXT("Hack the computer"), true, TEXT("Left click") };
 		}
 		if (const AIVExitDoor* Door = Cast<AIVExitDoor>(&Target))
 		{
-			return { TEXT("IconLock"), FString::Printf(TEXT("Stay here and type digit %d of the password"), Door->GetCorrectDigits() + 1) };
+			return { TEXT("IconLock"), FString::Printf(TEXT("Stay here and type digit %d of the password"), Door->GetCorrectDigits() + 1), true, TEXT("Left click") };
 		}
 		if (Target.IsA<AIVDetentionChair>())
 		{
@@ -93,11 +94,11 @@ namespace
 		if (const AIVBookCart* Cart = Cast<AIVBookCart>(&Target))
 		{
 			return bTeacher ? FPrompt{ TEXT("IconCart"), TEXT("Kick the shelf away"), false }
-				: Cart->GetCartState() == EIVCartState::Standing ? FPrompt{ TEXT("IconCart"), TEXT("Push the shelf over"), false } : FPrompt{ TEXT("IconJump"), TEXT("Climb over"), false };
+				: Cart->GetCartState() == EIVCartState::Standing ? FPrompt{ TEXT("IconCart"), TEXT("Push the shelf over"), false, TEXT("Space") } : FPrompt{ TEXT("IconJump"), TEXT("Climb over"), false, TEXT("Space") };
 		}
 		if (Target.IsA<AIVVaultPoint>())
 		{
-			return { TEXT("IconJump"), TEXT("Climb over"), false };
+			return { TEXT("IconJump"), TEXT("Climb over"), false, bTeacher ? TEXT("E") : TEXT("Space") };
 		}
 		if (Target.IsA<AIVVent>())
 		{
@@ -192,6 +193,10 @@ void AIVMatchHUD::DrawHUD()
 		DrawTeacherMarkers();
 		Disc(ViewWidth * 0.5f, 540.f, 5.f, Fade(IVUI::Night, 0.6f));
 		Disc(ViewWidth * 0.5f, 540.f, 3.f, Cream);
+		if (const AIVTeacherCharacter* Teacher = Cast<AIVTeacherCharacter>(Character))
+		{
+			DrawCharge(*Teacher);
+		}
 	}
 	else
 	{
@@ -202,7 +207,9 @@ void AIVMatchHUD::DrawHUD()
 		}
 	}
 	DrawSharedMarkers(*Match, bTeacher);
+	DrawSlowed(bSpectating ? nullptr : Student);
 	DrawTopBar(*Match, *Own);
+	DrawPing();
 	DrawPlayers(*Match, *Own);
 	if (!bTeacher)
 	{
@@ -217,11 +224,13 @@ void AIVMatchHUD::DrawHUD()
 	{
 		DrawAbilities(*Character);
 		DrawInteraction(*Character, *Own);
+		DrawAim(*Character);
 	}
 	if (Student && !bSpectating)
 	{
 		DrawNoise(*Student);
 		DrawCalibration(*Student);
+		DrawCaught(*Student);
 	}
 	DrawIntro(*Own);
 	DrawToasts();
@@ -303,7 +312,7 @@ void AIVMatchHUD::DetectEvents(const AIVGameState& Match, const AIVPlayerState& 
 			Flash(Coral);
 			break;
 		case EIVStudentState::Carried:
-			AddToast(TEXT("Caught! Struggling free..."), TEXT("IconGrab"), Coral);
+			AddToast(TEXT("Caught! Tap A and D to break free"), TEXT("IconGrab"), Coral);
 			break;
 		case EIVStudentState::Detained:
 			AddToast(TEXT("Detention. Hope that a teammate is near"), TEXT("IconChair"), Coral);
@@ -362,7 +371,7 @@ void AIVMatchHUD::HighlightTarget(const UIVInteractableComponent* Target)
 	TInlineComponentArray<UMeshComponent*> Meshes(Actor);
 	for (UMeshComponent* Mesh : Meshes)
 	{
-		if (Mesh->IsVisible() && !Mesh->bHiddenInGame)
+		if (Mesh->IsVisible() && !Mesh->bHiddenInGame && !Mesh->ComponentHasTag(UIVEffectsComponent::MeshTag))
 		{
 			Mesh->SetOverlayMaterial(HighlightMaterial);
 			HighlightedMeshes.Add(Mesh);
@@ -531,8 +540,8 @@ void AIVMatchHUD::DrawIntro(const AIVPlayerState& Own)
 	Label(TEXT("Tonight you are"), X + 205.f, Y + 36.f, 14.f, Muted, 0.f, false);
 	Label(FString(Look.Name).ToUpper(), X + 205.f, Y + 72.f, 28.f, Cream);
 	Label(bTeacher ? FString(TEXT("Catch students and seat them in the red chairs")) : FString::Printf(TEXT("Hack %d computers, then type the password at an exit"), UIVMatchConfig::Get(this).TerminalCount), X + 205.f, Y + 113.f, 14.f, Lamp, 0.f, false);
-	const float KeyWidth = Key(TEXT("Q"), X + 205.f, Y + 152.f, 13.f);
-	const float After = X + 205.f + KeyWidth + 10.f;
+	const float CapWidth = Key(TEXT("Q"), X + 205.f, Y + 152.f, 13.f);
+	const float After = X + 205.f + CapWidth + 10.f;
 	const float QWidth = Label(Look.AbilityQ, After, Y + 152.f, 12.f, Cream, 0.f, false);
 	if (*Look.AbilityF)
 	{
@@ -550,8 +559,8 @@ void AIVMatchHUD::DrawSpectating(const AIVPlayerState& Own)
 	Panel(Center - 270.f, 906.f, 540.f, 112.f, 26.f, bEscaped ? Mint : IVUI::LineColor);
 	Icon(bEscaped ? TEXT("IconExit") : TEXT("IconEye"), Center - 218.f, 962.f, 44.f, bEscaped ? Mint : Muted);
 	Label(bEscaped ? TEXT("You escaped!") : TEXT("You are out"), Center - 170.f, 940.f, 22.f, Cream);
-	const float KeyWidth = Key(TEXT("Left click"), Center - 170.f, 984.f, 12.f);
-	Label(TEXT("Watch the next teammate"), Center - 170.f + KeyWidth + 10.f, 984.f, 13.f, Muted, 0.f, false);
+	const float CapWidth = Key(TEXT("Left click"), Center - 170.f, 984.f, 12.f);
+	Label(TEXT("Watch the next teammate"), Center - 170.f + CapWidth + 10.f, 984.f, 13.f, Muted, 0.f, false);
 }
 
 // ---------------------------------------------------------------- 常驻信息
@@ -631,11 +640,165 @@ void AIVMatchHUD::DrawTopBar(const AIVGameState& Match, const AIVPlayerState& Ow
 	Round(Center - Width * 0.5f, 110.f, Width, 36.f, 18.f, Fade(IVUI::Night, 0.70f));
 	Icon(ObjectiveIcon, Center - Width * 0.5f + 24.f, 128.f, 17.f, Lamp);
 	Label(Objective, Center - Width * 0.5f + 44.f, 128.f, TextSize, Cream, 0.f, false);
+}
+
+void AIVMatchHUD::DrawPing()
+{
+	const bool bHost = PlayerOwner->HasAuthority();	// 房主就是服务器，没有延迟
+	const int32 Ping = bHost ? 0 : FMath::RoundToInt32(PlayerOwner->PlayerState->GetPingInMilliseconds());
+	const FString Text = bHost ? FString(TEXT("Host")) : FString::Printf(TEXT("%d ms"), Ping);
+	const FLinearColor Color = Ping < 80 ? Mint : Ping < 150 ? Lamp : Coral;
+	constexpr float Y = 34.f;
+	const float Width = FMath::Max(TextWidth(Text, 13.f) + 44.f, 92.f);
+	const float Left = ViewWidth - 28.f - Width;
+	Round(Left, Y - 15.f, Width, 30.f, 15.f, Fade(IVUI::Night, 0.75f));
+	Disc(Left + 18.f, Y, 5.f, Color);
+	Label(Text, Left + 31.f, Y, 13.f, Cream);
 
 	const float MenuWidth = TextWidth(TEXT("Menu"), 12.f, false);
-	Label(TEXT("Menu"), ViewWidth - 28.f, 34.f, 12.f, Muted, 1.f, false);
+	Label(TEXT("Menu"), Left - 16.f, Y, 12.f, Muted, 1.f, false);
 	const float EscWidth = TextWidth(TEXT("Esc"), 12.f) + 18.f;
-	Key(TEXT("Esc"), ViewWidth - 28.f - MenuWidth - 10.f - EscWidth, 34.f, 12.f);
+	Key(TEXT("Esc"), Left - 16.f - MenuWidth - 10.f - EscWidth, Y, 12.f);
+}
+
+// ---------------------------------------------------------------- 挣脱、蓄力、瞄准
+
+void AIVMatchHUD::DrawCaught(const AIVStudentCharacter& Student)
+{
+	const float Center = ViewWidth * 0.5f;
+	const EIVStudentState State = Student.GetStatus()->GetState();
+	if (State == EIVStudentState::Carried)
+	{
+		constexpr float Width = 520.f;
+		constexpr float Y = 800.f;
+		const float Left = Center - Width * 0.5f;
+		Panel(Left, Y, Width, 132.f, 28.f, Lamp);
+		// 两个键轮流按下，教人左右交替
+		const bool bRight = FMath::Fmod(Now, 0.4) > 0.2;
+		Key(TEXT("A"), Left + 28.f, Y + 66.f, 28.f, !bRight);
+		Key(TEXT("D"), Left + 98.f, Y + 66.f, 28.f, bRight);
+		Label(TEXT("Struggle free!"), Left + 182.f, Y + 34.f, 20.f, Cream);
+		Bar(Left + 182.f, Y + 58.f, Width - 210.f, 18.f, Student.GetStatus()->GetStruggle(), Lamp);
+		Label(TEXT("Tap A and D in turn"), Left + 182.f, Y + 102.f, 13.f, Muted, 0.f, false);
+		return;
+	}
+	if (State != EIVStudentState::Detained)
+	{
+		return;
+	}
+	for (const AIVDetentionChair* Chair : TActorRange<AIVDetentionChair>(GetWorld()))
+	{
+		if (Chair->GetOccupant() == &Student && Chair->IsTeacherNear())
+		{
+			const FString Text = TEXT("The teacher is close: detention slows down");
+			const float Width = TextWidth(Text, 16.f) + 76.f;
+			Panel(Center - Width * 0.5f, 850.f, Width, 52.f, 26.f, Mint);
+			Icon(TEXT("IconClock"), Center - Width * 0.5f + 32.f, 876.f, 22.f, Mint);
+			Label(Text, Center - Width * 0.5f + 56.f, 876.f, 16.f, Cream);
+		}
+	}
+}
+
+void AIVMatchHUD::DrawCharge(const AIVTeacherCharacter& Teacher)
+{
+	const float Charge = Teacher.GetCharge();
+	if (Charge <= 0.f)
+	{
+		return;
+	}
+	const float Center = ViewWidth * 0.5f;
+	const bool bFull = Charge >= 1.f;
+	const float Radius = bFull ? 34.f + 2.f * FMath::Sin(static_cast<float>(Now) * 14.f) : 32.f;
+	Ring(Center, 540.f, Radius, Fade(IVUI::Night, 0.8f));
+	Sweep(TEXT("Ring"), Center, 540.f, Radius, Charge, bFull ? Lamp : Cream);
+	if (bFull)
+	{
+		Label(TEXT("Release!"), Center, 596.f, 17.f, Lamp, 0.5f);
+	}
+}
+
+void AIVMatchHUD::DrawAim(const AIVCharacterBase& Character)
+{
+	const int32 Slot = Character.GetAimSlot();
+	if (Slot == INDEX_NONE)
+	{
+		return;
+	}
+	const AIVStudentCharacter* Target = Character.GetAimTarget();
+	if (Target)
+	{
+		Marker(Target->GetActorLocation() + FVector(0.0, 0.0, 130.0), Character.IsA<AIVTeacherCharacter>() ? TEXT("IconNoRunning") : TEXT("IconCover"), FString(), Lamp, false, true);
+	}
+	struct FHint { const TCHAR* Key; const TCHAR* Text; };
+	const FHint Hints[] = { { TEXT("Mouse"), TEXT("Aim") }, { Slot == 0 ? TEXT("Release Q") : TEXT("Release F"), Target ? TEXT("Cast") : TEXT("No target") }, { TEXT("Right click"), TEXT("Cancel") } };
+	constexpr float Y = 880.f;
+	float Width = 24.f;
+	for (const FHint& Hint : Hints)
+	{
+		Width += KeyWidth(Hint.Key, 13.f) + 10.f + TextWidth(Hint.Text, 14.f, false) + 26.f;
+	}
+	float X = ViewWidth * 0.5f - Width * 0.5f;
+	Panel(X, Y - 28.f, Width, 56.f, 28.f, Target ? Lamp : IVUI::LineColor);
+	X += 24.f;
+	for (const FHint& Hint : Hints)
+	{
+		X += Key(Hint.Key, X, Y, 13.f) + 10.f;
+		X += Label(Hint.Text, X, Y, 14.f, Cream, 0.f, false) + 26.f;
+	}
+}
+
+bool AIVMatchHUD::IsInSight(const FVector& Location, const AActor* Ignored) const
+{
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(IVHudSight), false, PlayerOwner->GetViewTarget());
+	Params.AddIgnoredActor(Ignored);
+	return !GetWorld()->LineTraceTestByChannel(PlayerOwner->PlayerCameraManager->GetCameraLocation(), Location, ECC_Visibility, Params);
+}
+
+void AIVMatchHUD::DrawSlowed(const AIVStudentCharacter* Own)
+{
+	const TActorIterator<AIVTeacherCharacter> Teacher(GetWorld());
+	for (const AIVStudentCharacter* Student : TActorRange<AIVStudentCharacter>(GetWorld()))
+	{
+		if (!Student->HasSpeedReason(EIVSpeedReason::Slowed) || !Student->GetStatus()->IsActive())
+		{
+			continue;
+		}
+		const float Left = Student->GetSpeedReasonRatio();
+		const float Fly = FMath::Clamp((1.f - Left) * 7.f, 0.f, 1.f);
+		const FVector Head = Student->GetActorLocation() + FVector(0.0, 0.0, 135.0);
+		const FVector Mouth = Teacher ? Teacher->GetActorLocation() + FVector(0.0, 0.0, 60.0) : Head;
+		const auto OnScreen = [this](const FVector& Place, FVector2f& Out)
+		{
+			const FVector Screen = Project(Place);
+			Out = FVector2f(static_cast<float>(Screen.X) / Scale, static_cast<float>(Screen.Y) / Scale);
+			return Screen.Z > 0.0;
+		};
+		FVector2f At;
+		const FVector Palm = FMath::Lerp(Mouth, Head, static_cast<double>(Fly));
+		if (IsInSight(Palm, Student) && OnScreen(Palm, At))
+		{
+			const float Size = 22.f + 12.f * FMath::Sin(Fly * UE_PI);
+			Disc(At.X, At.Y, Size + 3.f, Cream);
+			Disc(At.X, At.Y, Size, Coral);
+			Icon(TEXT("IconNoRunning"), At.X, At.Y, Size * 1.2f, FLinearColor::White);
+		}
+		constexpr float ShoutRatio = 0.6f;
+		if (Teacher && Left > ShoutRatio && IsInSight(Mouth, *Teacher) && OnScreen(Mouth + FVector(0.0, 0.0, 100.0), At))
+		{
+			const float Width = TextWidth(TEXT("No running!"), 20.f) + 40.f;
+			Round(At.X - Width * 0.5f, At.Y - 24.f, Width, 48.f, 24.f, Coral);
+			Label(TEXT("No running!"), At.X, At.Y, 20.f, FLinearColor::White, 0.5f);
+		}
+		if (Student == Own)
+		{
+			const float Center = ViewWidth * 0.5f;
+			Picture(TEXT("Vignette"), 0.f, 0.f, ViewWidth, 1080.f, Fade(Coral, 0.55f * FMath::Min(1.f, Left * 5.f)));
+			Panel(Center - 170.f, 720.f, 340.f, 72.f, 26.f, Coral);
+			Icon(TEXT("IconNoRunning"), Center - 136.f, 756.f, 30.f, Coral);
+			Label(TEXT("You are slowed"), Center - 108.f, 743.f, 16.f, Cream);
+			Bar(Center - 108.f, 762.f, 252.f, 12.f, Left, Coral);
+		}
+	}
 }
 
 void AIVMatchHUD::DrawPlayers(const AIVGameState& Match, const AIVPlayerState& Own)
@@ -737,8 +900,8 @@ void AIVMatchHUD::DrawNoise(const AIVStudentCharacter& Student)
 		const bool bLit = ShownNoise >= Threshold;
 		Round(102.f + Index * 10.f, Y + 19.f - Height, 6.f, Height, 3.f, bLit ? Threshold > 0.75f ? Coral : Threshold > 0.4f ? Lamp : Mint : Track);
 	}
-	const float KeyWidth = Key(TEXT("Ctrl"), 298.f, Y, 12.f, Student.bIsCrouched);
-	Label(TEXT("Sneak"), 298.f + KeyWidth + 9.f, Y, 13.f, Student.bIsCrouched ? Cream : Muted, 0.f, false);
+	const float CapWidth = Key(TEXT("Ctrl"), 298.f, Y, 12.f, Student.bIsCrouched);
+	Label(TEXT("Sneak"), 298.f + CapWidth + 9.f, Y, 13.f, Student.bIsCrouched ? Cream : Muted, 0.f, false);
 }
 
 void AIVMatchHUD::DrawAbilities(const AIVCharacterBase& Character)
@@ -747,7 +910,7 @@ void AIVMatchHUD::DrawAbilities(const AIVCharacterBase& Character)
 		Character.IsA<AIVStudentCharacter>() ? CastChecked<AIVStudentCharacter>(&Character)->GetRoleData().StudentRole : EIVStudentRole::None);
 	constexpr float Radius = 42.f;
 	constexpr float Y = 958.f;
-	const auto DrawButton = [&](float X, const TCHAR* IconName, const TCHAR* KeyText, const FString& Name, float Remaining, float Cooldown, float Glow, bool bUsable)
+	const auto DrawButton = [&](float X, const TCHAR* IconName, const TCHAR* KeyText, const FString& Name, float Remaining, float Cooldown, float Glow, bool bUsable, bool bHeld)
 	{
 		const bool bReady = Remaining <= 0.f && bUsable;
 		if (Glow > 0.f)
@@ -763,9 +926,12 @@ void AIVMatchHUD::DrawAbilities(const AIVCharacterBase& Character)
 			Sweep(TEXT("Circle"), X, Y, Radius - 5.f, FMath::Clamp(Remaining / FMath::Max(Cooldown, 0.1f), 0.f, 1.f), FLinearColor(0.002f, 0.004f, 0.014f, 0.72f));
 			Label(FString::FromInt(FMath::CeilToInt32(Remaining)), X, Y, 25.f, Cream, 0.5f);
 		}
-		Ring(X, Y, Radius, bReady ? Cream : IVUI::LineColor);
-		const float KeyWidth = TextWidth(KeyText, 12.f) + 18.f;
-		Key(KeyText, X - KeyWidth * 0.5f, Y + 44.f, 12.f);
+		Ring(X, Y, Radius, bHeld ? Lamp : bReady ? Cream : IVUI::LineColor);
+		if (bHeld)
+		{
+			Ring(X, Y, Radius + 6.f + 2.f * FMath::Sin(static_cast<float>(Now) * 8.f), Lamp);
+		}
+		Key(KeyText, X - KeyWidth(KeyText, 12.f) * 0.5f, Y + 44.f, 12.f);
 		Label(Name, X, Y + 74.f, 12.f, bReady ? Cream : Muted, 0.5f, false);
 	};
 
@@ -788,16 +954,22 @@ void AIVMatchHUD::DrawAbilities(const AIVCharacterBase& Character)
 		SeenCooldown[Index] = Remaining;
 		const UIVAbility* Ability = Classes[Index].GetDefaultObject();
 		const float Glow = FMath::Clamp(1.f - static_cast<float>(Now - ReadyTime[Index]) / 1.2f, 0.f, 1.f);
-		DrawButton(ViewWidth - 88.f - (Count - 1 - Index) * 124.f, *Icons[Index] ? Icons[Index] : TEXT("IconStar"), Keys[Index], Ability->DisplayName.ToString(), Remaining, Ability->CooldownSeconds, Glow, Character.CanAct());
+		DrawButton(ViewWidth - 88.f - (Count - 1 - Index) * 124.f, *Icons[Index] ? Icons[Index] : TEXT("IconStar"), Keys[Index], Ability->DisplayName.ToString(), Remaining, Ability->CooldownSeconds, Glow, Character.CanAct(), Character.GetAimSlot() == Index);
 	}
 	if (const AIVTeacherCharacter* Teacher = Cast<AIVTeacherCharacter>(&Character))
 	{
-		DrawButton(ViewWidth - 88.f - Count * 124.f, TEXT("IconRuler"), TEXT("Click"), TEXT("Attack"), 0.f, 1.f, 0.f, Teacher->CanAct() && !Teacher->GetCarriedStudent());
+		DrawButton(ViewWidth - 88.f - Count * 124.f, TEXT("IconRuler"), TEXT("Left click"), TEXT("Attack"), 0.f, 1.f, 0.f, Teacher->CanAct() && !Teacher->GetCarriedStudent(), Teacher->GetCharge() > 0.f);
 	}
 }
 
 void AIVMatchHUD::DrawInteraction(const AIVCharacterBase& Character, const AIVPlayerState& Own)
 {
+	if (Character.GetAimSlot() != INDEX_NONE)
+	{
+		const AIVStudentCharacter* Aimed = Character.GetAimTarget();
+		HighlightTarget(Aimed ? Aimed->GetHealTarget() : nullptr);
+		return;	// 这个位置给瞄准提示用
+	}
 	const UIVInteractionComponent* Interaction = Character.GetInteraction();
 	const UIVInteractableComponent* Active = Interaction->GetActiveTarget();
 	const UIVInteractableComponent* Target = Active ? Active : Interaction->FindBestTarget();
@@ -809,7 +981,7 @@ void AIVMatchHUD::DrawInteraction(const AIVCharacterBase& Character, const AIVPl
 		return;
 	}
 	FPrompt Prompt = DescribeTarget(*Target->GetOwner(), Character.IsA<AIVTeacherCharacter>());
-	// 按一次的动作开始以后，E 就没用了，不再显示按键
+	// 按一次的动作开始以后，按键就没用了，不再显示按键
 	const bool bShowKey = Prompt.bHold || !Active;
 	if (Active && Target->GetOwner()->IsA<AIVComputerTerminal>())
 	{
@@ -822,7 +994,7 @@ void AIVMatchHUD::DrawInteraction(const AIVCharacterBase& Character, const AIVPl
 	const FString Percent = FString::Printf(TEXT("%d%%"), FMath::RoundToInt32(Progress * 100.f));
 	const float ActionWidth = TextWidth(Prompt.Text, 17.f);
 	const float HoldWidth = TextWidth(Prompt.bHold ? TEXT("HOLD") : TEXT("PRESS"), 10.f);
-	const float Width = FMath::Max(ActionWidth + (bShowKey ? HoldWidth + 152.f + TextWidth(Prompt.Key, 16.f) - TextWidth(TEXT("E"), 16.f) : 90.f), bBar ? 440.f : 0.f);
+	const float Width = FMath::Max(ActionWidth + (bShowKey ? HoldWidth + 152.f + KeyWidth(Prompt.Key, 16.f) - KeyWidth(TEXT("E"), 16.f) : 90.f), bBar ? 440.f : 0.f);
 	const float X = Center - Width * 0.5f;
 	const float Height = bBar ? 92.f : 60.f;
 	Panel(X, Y - 30.f, Width, Height, 26.f, Active ? Lamp : IVUI::LineColor);
@@ -880,11 +1052,11 @@ void AIVMatchHUD::DrawCalibration(const AIVStudentCharacter& Student)
 		const float ZoneLeft = Left + Calibration->GetZoneStart() * Width;
 		const float PerfectWidth = ZoneWidth * UIVCalibrationComponent::PerfectRatio;
 		Panel(Left - 28.f, Y - 74.f, Width + 56.f, 124.f, 28.f, BrightSky);
-		const float KeyWidth = TextWidth(TEXT("Left click"), 15.f) + 24.f;
+		const float SpaceWidth = TextWidth(TEXT("Space"), 15.f) + 24.f;
 		const FString Hint = TEXT("in the coloured zone");
-		const float Row = KeyWidth + 12.f + TextWidth(Hint, 15.f);
-		Key(TEXT("Left click"), Center - Row * 0.5f, Y - 44.f, 15.f);
-		Label(Hint, Center - Row * 0.5f + KeyWidth + 12.f, Y - 44.f, 15.f, Cream);
+		const float Row = SpaceWidth + 12.f + TextWidth(Hint, 15.f);
+		Key(TEXT("Space"), Center - Row * 0.5f, Y - 44.f, 15.f);
+		Label(Hint, Center - Row * 0.5f + SpaceWidth + 12.f, Y - 44.f, 15.f, Cream);
 		Round(Left, Y - 6.f, Width, 32.f, 16.f, Track);
 		Round(ZoneLeft, Y - 6.f, ZoneWidth, 32.f, 10.f, IVUI::Sky);
 		Round(ZoneLeft + (ZoneWidth - PerfectWidth) * 0.5f, Y - 6.f, PerfectWidth, 32.f, 6.f, Lamp);
@@ -951,6 +1123,12 @@ void AIVMatchHUD::DrawTeacherMarkers()
 			continue;
 		}
 		Drawn.Add(Reveal.Location);
+		if (Reveal.Who.IsValid())
+		{
+			// 点名找到的人：标记跟着走
+			Marker(Reveal.Who->GetActorLocation() + FVector(0.0, 0.0, 150.0), TEXT("IconSprint"), TEXT("Student"), Coral, true, true);
+			continue;
+		}
 		const TCHAR* Reason = TEXT("Noise");
 		const TCHAR* IconName = TEXT("IconNoise");
 		switch (Reveal.Reason)
@@ -1224,8 +1402,8 @@ void AIVMatchHUD::DrawMap(const AIVGameState& Match, bool bTeacher)
 	}
 	if (!bLarge)
 	{
-		const float KeyWidth = Key(TEXT("Tab"), Left, Top + Height + 34.f, 11.f);
-		Label(TEXT("Hold for the big map"), Left + KeyWidth + 9.f, Top + Height + 34.f, 11.f, Muted, 0.f, false);
+		const float CapWidth = Key(TEXT("Tab"), Left, Top + Height + 34.f, 11.f);
+		Label(TEXT("Hold for the big map"), Left + CapWidth + 9.f, Top + Height + 34.f, 11.f, Muted, 0.f, false);
 	}
 }
 
@@ -1487,14 +1665,27 @@ void AIVMatchHUD::Bar(float X, float Y, float Width, float Height, float Ratio, 
 	}
 }
 
+float AIVMatchHUD::KeyWidth(const FString& Text, float Size) const
+{
+	return IVUI::GetKeyIcon(Text) ? Size * 2.6f : FMath::Max(TextWidth(Text, Size) + Size * 1.5f, Size * 1.9f);
+}
+
 float AIVMatchHUD::Key(const FString& Text, float X, float CenterY, float Size, bool bDown)
 {
-	const float Height = Size * 1.9f;
-	const float Width = FMath::Max(TextWidth(Text, Size) + Size * 1.5f, Height);
+	const TCHAR* MouseIcon = IVUI::GetKeyIcon(Text);
+	const float Height = Size * (MouseIcon ? 2.6f : 1.9f);
+	const float Width = KeyWidth(Text, Size);
 	const float Press = bDown ? 2.f : 0.f;
 	Round(X, CenterY - Height * 0.5f + 3.f, Width, Height, Size * 0.55f, FLinearColor(0.36f, 0.26f, 0.13f, 1.f));
 	Round(X, CenterY - Height * 0.5f + Press - 1.f, Width, Height, Size * 0.55f, bDown ? Lamp : IVUI::Paper);
-	Label(Text, X + Width * 0.5f, CenterY + Press - 1.f, Size, IVUI::Ink, 0.5f);
+	if (MouseIcon)
+	{
+		Icon(MouseIcon, X + Width * 0.5f, CenterY + Press - 1.f, Height * 0.86f, IVUI::Ink);
+	}
+	else
+	{
+		Label(Text, X + Width * 0.5f, CenterY + Press - 1.f, Size, IVUI::Ink, 0.5f);
+	}
 	return Width;
 }
 

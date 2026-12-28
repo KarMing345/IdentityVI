@@ -8,7 +8,7 @@
 # -CloseUp       : with -Render, film the teacher and the first student from the side to check their movements.
 # -Port          : use different ports to run several tests at once.
 param([switch]$ClientTeacher, [switch]$TeacherWins, [switch]$Mechanics, [switch]$Packaged, [switch]$Render, [switch]$CloseUp,
-	[ValidateRange(3, 4)][int]$Players = 3, [int]$Port = 7777, [int]$TimeoutSeconds = 150)
+	[ValidateRange(3, 4)][int]$Players = 3, [int]$Port = 7777, [int]$TimeoutSeconds = 230)
 
 if ($Mechanics) { $Players = 4 }
 $root = Split-Path $PSScriptRoot
@@ -63,7 +63,9 @@ foreach ($name in $names) {
 }
 if ($Mechanics) {
 	$all = Get-ChildItem $logs -Filter *.log | Select-String -Pattern 'SMOKE LOCAL'
-	foreach ($need in 'reveal EIVRevealReason::Noise', 'reveal EIVRevealReason::CalibrationFailed', 'reveal EIVRevealReason::RollCall', 'spectating a teammate') {
+	$needed = @('reveal EIVRevealReason::Noise', 'reveal EIVRevealReason::CalibrationFailed', 'reveal EIVRevealReason::RollCall', 'spectating a teammate', 'carried: watching the teacher', 'released: own view again')
+	if (-not $ClientTeacher) { $needed += 'footprints are visible' }	# drawn by the teacher's HUD, and clients have no picture
+	foreach ($need in $needed) {
 		if (-not ($all | Where-Object { $_.Line -match $need })) { "BAD: nobody logged '$need'"; $ok = $false }
 	}
 }

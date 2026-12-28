@@ -1,6 +1,8 @@
 #include "Characters/IVCharacterBase.h"
 
+#include "Abilities/IVAbility.h"
 #include "Camera/CameraComponent.h"
+#include "Characters/IVEffectsComponent.h"
 #include "Characters/IVMovementComponent.h"
 #include "Components/IVAbilityComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -42,6 +44,7 @@ AIVCharacterBase::AIVCharacterBase(const FObjectInitializer& ObjectInitializer)
 
 	Interaction = CreateDefaultSubobject<UIVInteractionComponent>(TEXT("Interaction"));
 	Abilities = CreateDefaultSubobject<UIVAbilityComponent>(TEXT("Abilities"));
+	Effects = CreateDefaultSubobject<UIVEffectsComponent>(TEXT("Effects"));
 }
 
 void AIVCharacterBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -61,7 +64,8 @@ void AIVCharacterBase::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	RecalculateSpeed();	// 只写两个数字；每帧算可以省去为每种状态改变单独通知
 	TickManeuver(DeltaSeconds);
-	if (GetWorld()->GetTimeSeconds() < EarlyPressUntil && Interaction->TryStartTap())
+	TickAim();
+	if (GetWorld()->GetTimeSeconds() < EarlyPressUntil && Interaction->TryStartTap(EarlyPressKey))
 	{
 		EarlyPressUntil = 0.0;
 	}
@@ -217,14 +221,17 @@ void AIVCharacterBase::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
 	if (AttackAction)
 	{
 		Input->BindAction(AttackAction, ETriggerEvent::Started, this, &AIVCharacterBase::AttackPressed);
+		Input->BindAction(AttackAction, ETriggerEvent::Completed, this, &AIVCharacterBase::AttackReleased);
 	}
 	if (Ability1Action)
 	{
-		Input->BindAction(Ability1Action, ETriggerEvent::Started, this, &AIVCharacterBase::AbilityPressed, static_cast<uint8>(0));
+		Input->BindAction(Ability1Action, ETriggerEvent::Started, this, &AIVCharacterBase::PressAbility, static_cast<uint8>(0));
+		Input->BindAction(Ability1Action, ETriggerEvent::Completed, this, &AIVCharacterBase::ReleaseAbility, static_cast<uint8>(0));
 	}
 	if (Ability2Action)
 	{
-		Input->BindAction(Ability2Action, ETriggerEvent::Started, this, &AIVCharacterBase::AbilityPressed, static_cast<uint8>(1));
+		Input->BindAction(Ability2Action, ETriggerEvent::Started, this, &AIVCharacterBase::PressAbility, static_cast<uint8>(1));
+		Input->BindAction(Ability2Action, ETriggerEvent::Completed, this, &AIVCharacterBase::ReleaseAbility, static_cast<uint8>(1));
 	}
 }
 
@@ -245,32 +252,130 @@ void AIVCharacterBase::Look(const FInputActionValue& Value)
 
 void AIVCharacterBase::CrouchPressed() { Crouch(); }
 void AIVCharacterBase::CrouchReleased() { UnCrouch(); }
-void AIVCharacterBase::InteractPressed()
+void AIVCharacterBase::PressInteract(EIVInteractKey Key)
 {
 	constexpr double EarlySeconds = 0.35;
-	if (Interaction->FindBestTarget(EIVInteractKey::Use))
+	if (Interaction->FindBestTarget(Key))
 	{
-		Interaction->RequestStart(EIVInteractKey::Use);
+		Interaction->RequestStart(Key);
 	}
 	else
 	{
 		EarlyPressUntil = GetWorld()->GetTimeSeconds() + EarlySeconds;
+		EarlyPressKey = Key;
 	}
 }
 void AIVCharacterBase::InteractReleased() { Interaction->RequestStop(EIVInteractKey::Use); }
-void AIVCharacterBase::AttackPressed() { OnAttackPressed(); }
-void AIVCharacterBase::AbilityPressed(uint8 Slot) { Abilities->ServerActivate(Slot); }
+
+// ---------------------------------------------------------------- 技能：短按马上放，按住瞄准
+
+const UIVAbility* AIVCharacterBase::GetAbility(int32 Slot) const
+{
+	const TArray<TSubclassOf<UIVAbility>>& Classes = Abilities->GetAbilityClasses();
+	return Classes.IsValidIndex(Slot) && Classes[Slot] ? Classes[Slot].GetDefaultObject() : nullptr;
+}
+
+void AIVCharacterBase::PressAbility(uint8 Slot)
+{
+	const UIVAbility* Ability = GetAbility(Slot);
+	if (!Ability || !CanAct() || Abilities->GetCooldownRemaining(Slot) > 0.f)
+	{
+		return;
+	}
+	if (!Ability->NeedsTarget())
+	{
+		Abilities->ServerActivate(Slot, nullptr);
+		return;
+	}
+	HeldAbility = Slot;
+	AbilityPressTime = GetWorld()->GetTimeSeconds();
+}
+
+void AIVCharacterBase::ReleaseAbility(uint8 Slot)
+{
+	if (HeldAbility != Slot)
+	{
+		return;	// 已经取消
+	}
+	const UIVAbility* Ability = GetAbility(Slot);
+	AIVStudentCharacter* Target = GetAimSlot() == Slot ? GetAimTarget() : Ability->FindTarget(*this, false);
+	CancelAim();
+	if (Target)
+	{
+		Abilities->ServerActivate(Slot, Target);	// 没有选到人就不放，也不进冷却
+	}
+}
+
+void AIVCharacterBase::CancelAim()
+{
+	HeldAbility = INDEX_NONE;
+	SetTurnToAim(false);
+}
+
+int32 AIVCharacterBase::GetAimSlot() const
+{
+	constexpr double TapSeconds = 0.18;
+	return HeldAbility != INDEX_NONE && GetWorld()->GetTimeSeconds() - AbilityPressTime > TapSeconds ? HeldAbility : INDEX_NONE;
+}
+
+AIVStudentCharacter* AIVCharacterBase::GetAimTarget() const
+{
+	const UIVAbility* Ability = GetAbility(GetAimSlot());
+	return Ability ? Ability->FindTarget(*this, true) : nullptr;
+}
+
+void AIVCharacterBase::TickAim()
+{
+	if (HeldAbility == INDEX_NONE)
+	{
+		return;
+	}
+	if (!CanAct())
+	{
+		CancelAim();
+	}
+	else if (GetAimSlot() != INDEX_NONE)
+	{
+		SetTurnToAim(GetAbility(HeldAbility)->TurnsToAim());
+	}
+}
+
+void AIVCharacterBase::SetTurnToAim(bool bTurn)
+{
+	if (bTurnToAim == bTurn)
+	{
+		return;
+	}
+	bTurnToAim = bTurn;
+	GetCharacterMovement()->bOrientRotationToMovement = !bTurn;
+	GetCharacterMovement()->bUseControllerDesiredRotation = bTurn;
+	if (!HasAuthority())
+	{
+		ServerSetTurnToAim(bTurn);
+	}
+}
+
+void AIVCharacterBase::ServerSetTurnToAim_Implementation(bool bTurn)
+{
+	SetTurnToAim(bTurn);
+}
+
+void AIVCharacterBase::PlayAbilityVisuals(uint8 Slot, AIVStudentCharacter* Target)
+{
+	Effects->PlayAbility(Slot, Target);
+}
 
 bool AIVCharacterBase::CanAct() const
 {
-	return !IsManeuvering() && !(IsSpeedModifierActive() && SpeedModifier.Multiplier <= 0.f);
+	return !IsManeuvering() && !(IsSpeedModifierActive() && (SpeedModifier.Multiplier <= 0.f || SpeedModifier.Reason == EIVSpeedReason::Recover));
 }
 
-void AIVCharacterBase::ApplySpeedModifier(float Multiplier, float Seconds, bool bDizzy)
+void AIVCharacterBase::ApplySpeedModifier(float Multiplier, float Seconds, EIVSpeedReason Reason)
 {
 	check(HasAuthority());
 	SpeedModifier.Multiplier = Multiplier;
-	SpeedModifier.bDizzy = bDizzy;
+	SpeedModifier.Seconds = Seconds;
+	SpeedModifier.Reason = Reason;
 	SpeedModifier.EndServerTime = GetServerTime() + Seconds;
 	OnRep_SpeedModifier();
 }
@@ -289,6 +394,11 @@ void AIVCharacterBase::OnRep_SpeedModifier()
 bool AIVCharacterBase::IsSpeedModifierActive() const
 {
 	return GetServerTime() < SpeedModifier.EndServerTime;
+}
+
+float AIVCharacterBase::GetSpeedReasonRatio() const
+{
+	return FMath::Clamp(static_cast<float>(SpeedModifier.EndServerTime - GetServerTime()) / FMath::Max(SpeedModifier.Seconds, 0.01f), 0.f, 1.f);
 }
 
 double AIVCharacterBase::GetServerTime() const

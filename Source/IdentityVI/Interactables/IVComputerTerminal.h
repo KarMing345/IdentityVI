@@ -26,7 +26,7 @@ public:
 
 	virtual bool CanInteract(const AIVCharacterBase& Character) const override;
 	virtual float GetInteractSeconds(const AIVCharacterBase& Character) const override;
-	virtual bool UsesHackKey() const override { return true; }
+	virtual EIVInteractKey GetKey(const AIVCharacterBase& Character) const override { return EIVInteractKey::Hold; }
 	virtual float GetWorkRate(const AIVCharacterBase& Character, int32 NumParticipants) const override;
 	virtual void OnInteractCompleted(const TArray<AIVCharacterBase*>& Participants) override;
 

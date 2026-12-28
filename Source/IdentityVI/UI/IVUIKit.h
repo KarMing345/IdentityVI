@@ -95,6 +95,8 @@ namespace IVUI
 	UEditableTextBox* AddInput(UWidgetTree& Tree, UPanelWidget& Parent, const FString& Hint, float SpaceBelow = 8.f);
 	UHorizontalBox* AddRow(UWidgetTree& Tree, UPanelWidget& Parent, float SpaceBelow = 8.f);
 	/** 像键盘按键的小方块。 */
+	/** 鼠标左右键画成图标，不写字；其他按键返回空。 */
+	const TCHAR* GetKeyIcon(const FString& Key);
 	void AddKey(UWidgetTree& Tree, UPanelWidget& Parent, const FString& Key);
 	UBorder* MakePanel(UWidgetTree& Tree, const FLinearColor& Color, const FMargin& Padding, float Radius = 18.f, const FLinearColor& Outline = LineColor);
 	/** 盖住整个画面的弹窗，默认隐藏，自带关闭按钮。返回最外层，用 SetVisibility 打开。 */

@@ -17,7 +17,7 @@ from mathutils.geometry import tessellate_polygon
 
 import overlap
 
-OUT = "D:/UE/IdentityVI/Saved/ArtSource"
+OUT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))).replace("\\", "/") + "/Saved/ArtSource"
 WHITE = (1.0, 1.0, 1.0)
 
 

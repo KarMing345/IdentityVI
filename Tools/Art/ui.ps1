@@ -51,6 +51,18 @@ function Rounded([single]$x, [single]$y, [single]$w, [single]$h, [single]$r) {
 }
 New-Picture 128 128; $g.FillPath((Paint 255), (Rounded 0 0 128 128 48)); Save-Picture 'T_Round'
 New-Picture 128 128; $g.DrawPath((New-Object Drawing.Pen ([Drawing.Color]::White), 8), (Rounded 4 4 120 120 44)); Save-Picture 'T_RoundLine'
+# a mouse with the button to press filled in
+foreach ($side in 'Left', 'Right') {
+	New-Picture 128 128
+	$body = Rounded 29 9 70 110 35
+	$g.SetClip((New-Object Drawing.RectangleF $(if ($side -eq 'Left') { 24, 4, 37, 48 } else { 67, 4, 37, 48 })))
+	$g.FillPath((Paint 255), $body)
+	$g.ResetClip()
+	$g.DrawPath((New-Object Drawing.Pen ([Drawing.Color]::White), 9), $body)
+	$g.FillRectangle((Paint 255), 30, 50, 68, 7)
+	$g.FillRectangle((Paint 255), 60.5, 10, 7, 42)
+	Save-Picture "T_IconMouse$side"
+}
 New-Picture 256 256; $g.FillEllipse((Paint 255), 1, 1, 254, 254); Save-Picture 'T_Circle'
 New-Picture 256 256; $g.DrawEllipse((New-Object Drawing.Pen ([Drawing.Color]::White), 22), 12, 12, 232, 232); Save-Picture 'T_Ring'
 

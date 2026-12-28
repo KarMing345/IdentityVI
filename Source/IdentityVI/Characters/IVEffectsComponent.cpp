@@ -1,0 +1,421 @@
+#include "Characters/IVEffectsComponent.h"
+
+#include "Abilities/IVAbilities.h"
+#include "Characters/IVStudentCharacter.h"
+#include "Characters/IVTeacherCharacter.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/IVAbilityComponent.h"
+#include "Components/IVCalibrationComponent.h"
+#include "Components/IVStudentStatusComponent.h"
+#include "Components/PoseableMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Core/IVFeedback.h"
+#include "Core/IVPlayerState.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "Materials/MaterialInterface.h"
+#include "UI/IVUIKit.h"
+
+const FName UIVEffectsComponent::MeshTag = TEXT("IVEffect");
+
+namespace
+{
+	constexpr float GhostSeconds = 0.38f;
+	constexpr double GhostInterval = 0.09;
+
+	/** 颜色和透明度走 custom primitive data，不用给每个模型建一份材质。 */
+	void Paint(UPrimitiveComponent& Mesh, const FLinearColor& Color, float Alpha)
+	{
+		Mesh.SetCustomPrimitiveDataVector4(0, FVector4(Color.R, Color.G, Color.B, FMath::Clamp(Alpha, 0.f, 1.f)));
+	}
+
+	/** 离地一点点，不和地板、地毯重叠闪烁。 */
+	FVector GetFloor(const ACharacter& Character, double Above = 4.0)
+	{
+		return Character.GetActorLocation() - FVector(0.0, 0.0, Character.GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - Above);
+	}
+
+	float EaseOut(float Alpha) { return 1.f - FMath::Square(1.f - Alpha); }
+
+	UMaterialInterface* LoadFx(const TCHAR* Name)
+	{
+		return LoadObject<UMaterialInterface>(nullptr, *FString::Printf(TEXT("/Game/IVI/Art/%s.%s"), Name, Name));
+	}
+}
+
+UIVEffectsComponent::UIVEffectsComponent()
+{
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.TickGroup = TG_PostUpdateWork;	// 动作和移动都算完以后，残影才对得上
+}
+
+void UIVEffectsComponent::BeginPlay()
+{
+	Super::BeginPlay();
+	for (const TCHAR* Name : { TEXT("FxRing"), TEXT("FxFan"), TEXT("FxArc"), TEXT("FxOrb"), TEXT("FxBubble"), TEXT("FxStreak"), TEXT("FxChevron"), TEXT("FxPillar") })
+	{
+		Preloaded.Add(IVFeedback::LoadMesh(Name));
+	}
+	for (const TCHAR* Name : { TEXT("M_FxRim"), TEXT("M_FxOutline") })
+	{
+		Preloaded.Add(LoadFx(Name));
+	}
+}
+
+AIVCharacterBase& UIVEffectsComponent::GetCharacter() const
+{
+	return *CastChecked<AIVCharacterBase>(GetOwner());
+}
+
+UStaticMeshComponent* UIVEffectsComponent::MakeMesh(const TCHAR* Name)
+{
+	UStaticMeshComponent* Mesh = NewObject<UStaticMeshComponent>(GetOwner(), NAME_None, RF_Transient);
+	Mesh->SetStaticMesh(IVFeedback::LoadMesh(Name));
+	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Mesh->SetCastShadow(false);
+	Mesh->ComponentTags.Add(MeshTag);
+	Mesh->SetUsingAbsoluteLocation(true);
+	Mesh->SetUsingAbsoluteRotation(true);
+	Mesh->SetUsingAbsoluteScale(true);
+	Mesh->SetupAttachment(GetOwner()->GetRootComponent());
+	Mesh->SetVisibility(false);
+	Mesh->RegisterComponent();
+	return Mesh;
+}
+
+void UIVEffectsComponent::AddPiece(const TCHAR* MeshName, float Seconds, float Delay, FUpdate Update)
+{
+	FPiece& Piece = Pieces.AddDefaulted_GetRef();
+	Piece.Mesh = MakeMesh(MeshName);
+	Piece.Start = GetWorld()->GetTimeSeconds() + Delay;
+	Piece.Seconds = Seconds;
+	Piece.Update = MoveTemp(Update);
+}
+
+UStaticMeshComponent* UIVEffectsComponent::Keep(FName Key, const TCHAR* MeshName, bool bShow)
+{
+	TObjectPtr<UStaticMeshComponent>* Known = Kept.Find(Key);
+	if (!bShow)
+	{
+		if (Known)
+		{
+			(*Known)->SetVisibility(false);
+		}
+		return nullptr;
+	}
+	UStaticMeshComponent* Mesh = Known ? Known->Get() : Kept.Add(Key, MakeMesh(MeshName)).Get();
+	Mesh->SetVisibility(true);
+	return Mesh;
+}
+
+void UIVEffectsComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	const double Now = GetWorld()->GetTimeSeconds();
+	Pieces.RemoveAll([Now](FPiece& Piece)
+	{
+		UStaticMeshComponent* Mesh = Piece.Mesh.Get();
+		const float Age = static_cast<float>((Now - Piece.Start) / Piece.Seconds);
+		if (!Mesh || Age >= 1.f)
+		{
+			if (Mesh)
+			{
+				Mesh->DestroyComponent();
+			}
+			return true;
+		}
+		Mesh->SetVisibility(Age >= 0.f);
+		if (Age >= 0.f)
+		{
+			Piece.Update(*Mesh, Age);
+		}
+		return false;
+	});
+	Ghosts.RemoveAll([Now](const FGhost& Ghost)
+	{
+		UPoseableMeshComponent* Mesh = Ghost.Mesh.Get();
+		const float Age = static_cast<float>(Now - Ghost.Start) / GhostSeconds;
+		if (Mesh && Age < 1.f)
+		{
+			Paint(*Mesh, IVUI::Orange, 0.55f * (1.f - Age));
+			return false;
+		}
+		if (Mesh)
+		{
+			Mesh->DestroyComponent();
+		}
+		return true;
+	});
+	Outlines.RemoveAll([Now](const FOutline& Outline)
+	{
+		AIVStudentCharacter* Student = Outline.Student.Get();
+		if (Student && Now < Outline.EndTime)
+		{
+			return false;
+		}
+		if (Student)
+		{
+			Student->GetMesh()->SetOverlayMaterial(nullptr);
+		}
+		return true;
+	});
+	TickState();
+	TickAimFan();
+}
+
+int32 UIVEffectsComponent::GetNumVisible() const
+{
+	int32 Count = Ghosts.Num() + Outlines.Num();
+	for (const FPiece& Piece : Pieces)
+	{
+		Count += Piece.Mesh.IsValid() && Piece.Mesh->IsVisible() ? 1 : 0;
+	}
+	for (const auto& [Key, Mesh] : Kept)
+	{
+		Count += Mesh->IsVisible() ? 1 : 0;
+	}
+	return Count;
+}
+
+// ---------------------------------------------------------------- 放出的一瞬间
+
+void UIVEffectsComponent::PlayAbility(uint8 Slot, AIVStudentCharacter* Target)
+{
+	const AIVCharacterBase& Character = GetCharacter();
+	const FVector Floor = GetFloor(Character);
+	if (Character.IsA<AIVTeacherCharacter>())
+	{
+		if (Slot == 0)
+		{
+			// 点名：三圈光从脚下扫过整个范围
+			const double Radius = GetDefault<UIVAbility_RollCall>()->Radius;
+			for (int32 Index = 0; Index < 3; ++Index)
+			{
+				AddPiece(TEXT("FxRing"), 1.1f, Index * 0.2f, [Floor, Radius, Index](UStaticMeshComponent& Mesh, float Age)
+				{
+					const double Scale = Radius * EaseOut(Age) / 100.0;
+					Mesh.SetWorldLocation(Floor + FVector(0.0, 0.0, Index * 2.0));
+					Mesh.SetWorldScale3D(FVector(FMath::Max(Scale, 0.1), FMath::Max(Scale, 0.1), 1.0));
+					Paint(Mesh, IVUI::Coral, 0.75f * (1.f - Age));
+				});
+			}
+		}
+		else if (Target)
+		{
+			// 不准跑：红色声波从嘴边冲向学生
+			const FVector Mouth = Character.GetActorLocation() + FVector(0.0, 0.0, 45.0);
+			const FVector Way = Target->GetActorLocation() - Mouth;
+			const FRotator Facing(0.0, Way.Rotation().Yaw, 0.0);
+			for (int32 Index = 0; Index < 5; ++Index)
+			{
+				AddPiece(TEXT("FxArc"), 0.45f, Index * 0.08f, [Mouth, Way, Facing](UStaticMeshComponent& Mesh, float Age)
+				{
+					const double Reach = FMath::Lerp(60.0, Way.Size2D(), static_cast<double>(EaseOut(Age)));
+					Mesh.SetWorldLocationAndRotation(Mouth + FVector(0.0, 0.0, Way.Z * Age), Facing);
+					Mesh.SetWorldScale3D(FVector(Reach / 100.0, Reach / 100.0, 1.0 + 2.0 * Age));
+					Paint(Mesh, IVUI::Coral, 0.9f * (1.f - Age * Age));
+				});
+			}
+		}
+		return;
+	}
+	const TWeakObjectPtr<const AIVCharacterBase> Self = &Character;
+	if (Target)
+	{
+		// 掩护：一串青色的光飞到队友身上
+		const TWeakObjectPtr<const AIVStudentCharacter> Friend = Target;
+		for (int32 Index = 0; Index < 16; ++Index)
+		{
+			AddPiece(TEXT("FxOrb"), 0.55f, Index * 0.018f, [Self, Friend, Index](UStaticMeshComponent& Mesh, float Age)
+			{
+				if (!Self.IsValid() || !Friend.IsValid())
+				{
+					return;
+				}
+				const FVector Place = FMath::Lerp(Self->GetActorLocation(), Friend->GetActorLocation(), static_cast<double>(FMath::SmoothStep(0.f, 1.f, Age)));
+				Mesh.SetWorldLocation(Place + FVector(0.0, 0.0, 30.0 + 110.0 * FMath::Sin(Age * UE_PI)));
+				Mesh.SetWorldScale3D(FVector(0.13 * (1.0 - Index / 18.0)));
+				Paint(Mesh, IVUI::Teal, 0.95f);
+			});
+		}
+		return;
+	}
+	const AIVStudentCharacter* Student = Cast<AIVStudentCharacter>(&Character);
+	if (Student && Student->GetMoveName(TEXT("Run")) == TEXT("Athlete_Run"))
+	{
+		// 冲刺：脚下爆开一圈橙光，碎片往四周飞
+		AddPiece(TEXT("FxRing"), 0.45f, 0.f, [Floor](UStaticMeshComponent& Mesh, float Age)
+		{
+			Mesh.SetWorldLocation(Floor);
+			Mesh.SetWorldScale3D(FVector(0.2 + 1.7 * EaseOut(Age)));
+			Paint(Mesh, IVUI::Orange, 1.f - Age);
+		});
+		for (int32 Index = 0; Index < 10; ++Index)
+		{
+			const FRotator Out(20.0 + 25.0 * (Index % 3), Index * 36.0, 0.0);
+			AddPiece(TEXT("FxStreak"), 0.4f, 0.f, [Floor, Out](UStaticMeshComponent& Mesh, float Age)
+			{
+				Mesh.SetWorldLocationAndRotation(Floor + FVector(0.0, 0.0, 20.0) + Out.Vector() * (25.0 + 130.0 * EaseOut(Age)), Out);
+				Mesh.SetWorldScale3D(FVector(0.6 * (1.0 - Age), 1.6, 1.6));
+				Paint(Mesh, IVUI::Orange, 1.f - Age);
+			});
+		}
+	}
+}
+
+void UIVEffectsComponent::Outline(AIVStudentCharacter& Student, float Seconds)
+{
+	Student.GetMesh()->SetOverlayMaterial(LoadFx(TEXT("M_FxOutline")));
+	const double EndTime = GetWorld()->GetTimeSeconds() + Seconds;
+	if (FOutline* Known = Outlines.FindByPredicate([&Student](const FOutline& Outline) { return Outline.Student.Get() == &Student; }))
+	{
+		Known->EndTime = EndTime;
+	}
+	else
+	{
+		Outlines.Add({ &Student, EndTime });
+	}
+	const TWeakObjectPtr<const AIVStudentCharacter> Who = &Student;
+	AddPiece(TEXT("FxPillar"), Seconds, 0.f, [Who](UStaticMeshComponent& Mesh, float Age)
+	{
+		if (Who.IsValid())
+		{
+			Mesh.SetWorldLocation(GetFloor(*Who));
+			Mesh.SetWorldScale3D(FVector(0.4, 0.4, 1.0));
+			Paint(Mesh, IVUI::Coral, 0.7f * FMath::Min(1.f, (1.f - Age) * 4.f));
+		}
+	});
+}
+
+// ---------------------------------------------------------------- 持续的状态
+
+void UIVEffectsComponent::AddGhost()
+{
+	USkeletalMeshComponent* Body = GetCharacter().GetMesh();
+	UMaterialInterface* Material = LoadFx(TEXT("M_FxRim"));
+	if (!Body->GetSkeletalMeshAsset() || !Material)
+	{
+		return;
+	}
+	UPoseableMeshComponent* Ghost = NewObject<UPoseableMeshComponent>(GetOwner(), NAME_None, RF_Transient);
+	Ghost->SetSkinnedAssetAndUpdate(Body->GetSkeletalMeshAsset());
+	Ghost->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Ghost->SetCastShadow(false);
+	Ghost->ComponentTags.Add(MeshTag);
+	Ghost->SetUsingAbsoluteLocation(true);
+	Ghost->SetUsingAbsoluteRotation(true);
+	Ghost->SetUsingAbsoluteScale(true);
+	Ghost->SetupAttachment(GetOwner()->GetRootComponent());
+	Ghost->SetWorldTransform(Body->GetComponentTransform());
+	Ghost->RegisterComponent();
+	Ghost->SetWorldTransform(Body->GetComponentTransform());
+	Ghost->CopyPoseFromSkeletalComponent(Body);
+	for (int32 Index = 0; Index < Ghost->GetNumMaterials(); ++Index)
+	{
+		Ghost->SetMaterial(Index, Material);
+	}
+	Paint(*Ghost, IVUI::Orange, 0.55f);
+	Ghosts.Add({ Ghost, GetWorld()->GetTimeSeconds() });
+}
+
+void UIVEffectsComponent::TickState()
+{
+	const AIVStudentCharacter* Student = Cast<AIVStudentCharacter>(GetOwner());
+	if (!Student)
+	{
+		return;
+	}
+	const double Now = GetWorld()->GetTimeSeconds();
+	const FVector Floor = GetFloor(*Student);
+	const bool bActive = Student->GetStatus()->IsActive();
+
+	// 被"不准跑"点中：脚下两圈红光，一圈往里缩
+	const bool bSlowed = bActive && Student->HasSpeedReason(EIVSpeedReason::Slowed);
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		if (UStaticMeshComponent* Mesh = Keep(Index ? TEXT("Slow1") : TEXT("Slow0"), TEXT("FxRing"), bSlowed))
+		{
+			const float Phase = Index ? static_cast<float>(FMath::Fmod(Now, 0.7) / 0.7) : 0.f;
+			Mesh->SetWorldLocation(Floor + FVector(0.0, 0.0, Index));
+			Mesh->SetWorldScale3D(FVector(0.75 - 0.5 * Phase));
+			Paint(*Mesh, IVUI::Coral, Index ? Phase : 0.95f);
+		}
+	}
+
+	// 掩护：身上的护罩，脚边往前跑的箭头
+	const bool bCovered = bActive && Student->HasSpeedReason(EIVSpeedReason::Cover);
+	if (UStaticMeshComponent* Mesh = Keep(TEXT("Shield"), TEXT("FxBubble"), bCovered))
+	{
+		const float Left = Student->GetSpeedReasonRatio();
+		Mesh->SetWorldLocation(Student->GetActorLocation() + FVector(0.0, 0.0, 8.0));
+		Mesh->SetWorldScale3D(FVector(0.85, 0.85, 1.12) * (1.0 + 0.02 * FMath::Sin(Now * 9.0)));
+		Paint(*Mesh, IVUI::Teal, 0.42f * FMath::Min(1.f, Left * 5.f));
+	}
+	for (int32 Index = 0; Index < 3; ++Index)
+	{
+		if (UStaticMeshComponent* Mesh = Keep(*FString::Printf(TEXT("Arrow%d"), Index), TEXT("FxChevron"), bCovered))
+		{
+			const double Phase = FMath::Fmod(Now * 1.6 + Index / 3.0, 1.0);
+			Mesh->SetWorldLocationAndRotation(Floor + Student->GetActorForwardVector() * FMath::Lerp(-130.0, 60.0, Phase), FRotator(0.0, Student->GetActorRotation().Yaw, 0.0));
+			Mesh->SetWorldScale3D(FVector(1.0));
+			Paint(*Mesh, IVUI::Teal, static_cast<float>(FMath::Sin(Phase * UE_DOUBLE_PI)));
+		}
+	}
+
+	// 冲刺：残影和身后的速度线
+	const bool bSprinting = bActive && Student->HasSpeedReason(EIVSpeedReason::Sprint) && Student->GetVelocity().SizeSquared2D() > FMath::Square(150.0);
+	if (bSprinting && Now >= NextGhostTime)
+	{
+		NextGhostTime = Now + GhostInterval;
+		AddGhost();
+	}
+	for (int32 Index = 0; Index < 6; ++Index)
+	{
+		if (UStaticMeshComponent* Mesh = Keep(*FString::Printf(TEXT("Speed%d"), Index), TEXT("FxStreak"), bSprinting))
+		{
+			const double Phase = FMath::Fmod(Now * 2.4 + Index * 0.37, 1.0);
+			const FVector Back = -Student->GetVelocity().GetSafeNormal2D();
+			const FVector Side = FVector::CrossProduct(FVector::UpVector, Back);
+			const double Angle = Index * UE_DOUBLE_TWO_PI / 6.0;
+			Mesh->SetWorldLocationAndRotation(Student->GetActorLocation() + Side * 42.0 * FMath::Cos(Angle) + FVector(0.0, 0.0, 55.0 * FMath::Sin(Angle)) + Back * (20.0 + 130.0 * Phase), Back.Rotation());
+			Mesh->SetWorldScale3D(FVector(0.9, 0.8, 0.8));
+			Paint(*Mesh, IVUI::Orange, static_cast<float>(FMath::Sin(Phase * UE_DOUBLE_PI)));
+		}
+	}
+
+	// 专注：头上每颗光球是一次放大的校准。只有学生看得到，不然老师会知道谁在破解
+	const APlayerController* Viewer = GetWorld()->GetFirstPlayerController();
+	const AIVPlayerState* ViewerState = Viewer ? Viewer->GetPlayerState<AIVPlayerState>() : nullptr;
+	const int32 Orbs = bActive && ViewerState && ViewerState->GetTeam() == EIVTeam::Student ? Student->GetCalibration()->GetFocusCharges() : 0;
+	const FVector Head = Student->GetMesh()->GetBoneLocation(TEXT("head")) + FVector(0.0, 0.0, 78.0);
+	for (int32 Index = 0; Index < 3; ++Index)
+	{
+		if (UStaticMeshComponent* Mesh = Keep(*FString::Printf(TEXT("Focus%d"), Index), TEXT("FxOrb"), Index < Orbs))
+		{
+			const double Angle = Now * 2.6 + Index * UE_DOUBLE_TWO_PI / 3.0;
+			Mesh->SetWorldLocation(Head + FVector(FMath::Cos(Angle) * 32.0, FMath::Sin(Angle) * 32.0, 4.0 * FMath::Sin(Now * 4.0 + Index)));
+			Mesh->SetWorldScale3D(FVector(0.085));
+			Paint(*Mesh, IVUI::Sky, 1.f);
+		}
+	}
+}
+
+void UIVEffectsComponent::TickAimFan()
+{
+	const AIVTeacherCharacter* Teacher = Cast<AIVTeacherCharacter>(GetOwner());
+	if (!Teacher || !Teacher->IsLocallyControlled())
+	{
+		return;
+	}
+	if (UStaticMeshComponent* Mesh = Keep(TEXT("Fan"), TEXT("FxFan"), Teacher->GetAimSlot() != INDEX_NONE))
+	{
+		// 模型是半径 100、左右各 15 度的扇形，和 UIVAbility_NoRunning 的默认值一致
+		const double Scale = GetDefault<UIVAbility_NoRunning>()->Range / 100.0;
+		Mesh->SetWorldLocationAndRotation(GetFloor(*Teacher), FRotator(0.0, Teacher->GetActorRotation().Yaw, 0.0));
+		Mesh->SetWorldScale3D(FVector(Scale, Scale, 1.0));
+		const bool bHit = Teacher->GetAimTarget() != nullptr;
+		Paint(*Mesh, bHit ? IVUI::Coral : FLinearColor(0.9f, 0.95f, 1.f), bHit ? 0.75f : 0.4f);
+	}
+}

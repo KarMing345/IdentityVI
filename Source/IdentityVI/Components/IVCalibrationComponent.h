@@ -20,6 +20,10 @@ class IDENTITYVI_API UIVCalibrationComponent : public UActorComponent
 public:
 	UIVCalibrationComponent();
 	virtual void BeginPlay() override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+	/** 专注还能用几次；头上的光球用它。 */
+	int32 GetFocusCharges() const { return FocusCharges; }
 
 	// ---- 本地：输入与 UI ----
 	void Submit();
@@ -32,7 +36,7 @@ public:
 	double GetLastResultTime() const { return LastResultTime; }
 
 	// ---- 仅服务器 ----
-	void SetFocusCharges(int32 Charges) { FocusCharges = Charges; }
+	void SetFocusCharges(int32 Charges) { FocusCharges = static_cast<uint8>(Charges); }
 	/** 失败后短暂停修。 */
 	bool IsPaused() const;
 
@@ -66,6 +70,6 @@ private:
 	double NextTime = 0.0;
 	double Deadline = 0.0;
 	double PausedUntil = 0.0;
-	int32 FocusCharges = 0;
+	UPROPERTY(Replicated) uint8 FocusCharges = 0;
 	FTimerHandle TickTimer;
 };

@@ -158,5 +158,5 @@ def check_map(folder, name):
 
 
 if __name__ == "__main__":
-    bad = sum(check_map("D:/UE/IdentityVI/Saved/ArtSource", n) for n in sys.argv[sys.argv.index("--") + 1:])
+    bad = sum(check_map(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))).replace("\\", "/") + "/Saved/ArtSource", n) for n in sys.argv[sys.argv.index("--") + 1:])
     print("OVERLAP CLEAN" if not bad else "OVERLAP FOUND")

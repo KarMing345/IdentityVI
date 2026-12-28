@@ -1,6 +1,7 @@
 #include "Core/IVPlayerController.h"
 
 #include "Blueprint/UserWidget.h"
+#include "Characters/IVEffectsComponent.h"
 #include "Characters/IVStudentCharacter.h"
 #include "Components/IVCalibrationComponent.h"
 #include "Components/IVInteractionComponent.h"
@@ -50,19 +51,40 @@ void AIVPlayerController::SetupInputComponent()
 void AIVPlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
-	if (const AIVStudentCharacter* Student = GetPawn<AIVStudentCharacter>(); Student && IsLocalController())
+	if (AIVStudentCharacter* Student = GetPawn<AIVStudentCharacter>(); Student && IsLocalController())
 	{
 		// 自动测试没有真的键盘，由测试自己决定按不按
 		static const bool bTesting = FParse::Param(FCommandLine::Get(), TEXT("IVSmoke"));
 		if (!bTesting)
 		{
-			Student->GetInteraction()->UpdateHackKey(IsInputKeyDown(EKeys::SpaceBar));
+			Student->GetInteraction()->UpdateHoldKey(IsInputKeyDown(EKeys::LeftMouseButton));
 		}
-		// 空格要一直按着破解，所以校准用鼠标左键
-		if (WasInputKeyJustPressed(EKeys::LeftMouseButton))
+		if (WasInputKeyJustPressed(EKeys::SpaceBar))
 		{
-			Student->GetCalibration()->Submit();
+			// 左键按着破解时，空格是校准；其他时候是翻越和推架子
+			if (Student->GetCalibration()->IsActive())
+			{
+				Student->GetCalibration()->Submit();
+			}
+			else if (!Student->GetInteraction()->GetActiveTarget())
+			{
+				Student->PressInteract(EIVInteractKey::Jump);
+			}
 		}
+		if (Student->GetStatus()->GetState() == EIVStudentState::Carried)
+		{
+			for (const FKey& Key : { EKeys::A, EKeys::D })
+			{
+				if (WasInputKeyJustPressed(Key))
+				{
+					Student->GetStatus()->ServerStruggle(Key == EKeys::D);
+				}
+			}
+		}
+	}
+	if (AIVCharacterBase* Body = GetPawn<AIVCharacterBase>(); Body && WasInputKeyJustPressed(EKeys::RightMouseButton))
+	{
+		Body->CancelAim();
 	}
 	UpdateSpectating(WasInputKeyJustPressed(EKeys::LeftMouseButton));
 }
@@ -150,10 +172,14 @@ void AIVPlayerController::ToggleLeaveMenu()
 	}
 }
 
-void AIVPlayerController::ClientRevealLocation_Implementation(FVector Location, float Seconds, EIVRevealReason Reason)
+void AIVPlayerController::ClientRevealLocation_Implementation(FVector Location, float Seconds, EIVRevealReason Reason, AIVStudentCharacter* Who)
 {
 	const double Now = GetWorld()->GetTimeSeconds();
 	RevealMarkers.RemoveAll([Now](const FIVRevealMarker& Marker) { return Marker.EndTime < Now; });
-	RevealMarkers.Add({ Location, Now + Seconds, Reason });
+	RevealMarkers.Add({ Location, Now + Seconds, Reason, Who });
+	if (const AIVCharacterBase* Body = GetPawn<AIVCharacterBase>(); Body && Who)
+	{
+		Body->GetEffects()->Outline(*Who, Seconds);
+	}
 	OnLocationRevealed(Location, Seconds, Reason);
 }

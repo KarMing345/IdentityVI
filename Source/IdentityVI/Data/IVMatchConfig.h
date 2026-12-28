@@ -62,6 +62,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Student") float HealSeconds = 15.f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Student") float DownedSeconds = 120.f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Student") float StruggleSeconds = 15.f;
+	/** 被抱着时，左右轮流按 A / D 每一下增加的挣脱进度；不按也会在 StruggleSeconds 后挣脱。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Student") float StruggleTapGain = 0.01f;
+	/** 学生挣脱后，老师僵直多久。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Student") float StruggleStaggerSeconds = 1.5f;
 	/** 倒地后静止不动，从 0 自我恢复到上限所需的时间。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Student") float SelfRecoverSeconds = 30.f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Student") float SelfRecoverMax = 0.9f;
@@ -72,9 +76,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Detention") float DetentionHalfSeconds = 30.f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Detention") float RescueSeconds = 1.5f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Detention") float RescueInvulnerableSeconds = 3.f;
+	/** 老师在椅子旁边这个范围内时，留堂时间走得很慢。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Detention") float CampRadius = 600.f;
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Detention") float CampStudentRadius = 1200.f;
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Detention") float CampTimeScale = 0.5f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Detention") float CampTimeScale = 0.2f;
 
 	// ---- 老师 ----
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Teacher") float TeacherSpeed = 460.f;
@@ -83,7 +87,14 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Teacher") float AttackRadius = 45.f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Teacher") float AttackWindup = 0.35f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Teacher") float AttackHitRecovery = 2.5f;
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Teacher") float AttackMissRecovery = 1.2f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Teacher") float AttackMissRecovery = 1.5f;
+	/** 挥空以后的移速倍率。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Teacher") float AttackMissSpeed = 0.4f;
+	/** 按住左键多久算蓄力攻击；蓄满后最多再拿着 ChargeHoldSeconds 就会自动挥出。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Teacher") float ChargeSeconds = 0.8f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Teacher") float ChargeHoldSeconds = 1.5f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Teacher") float ChargedAttackRange = 255.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Teacher") float ChargedMissRecovery = 2.5f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Teacher") float HeartbeatRadius = 2000.f;
 	/** 放学铃：密码集齐后老师短时间加速。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Teacher") float BellSpeedMultiplier = 1.05f;

@@ -43,7 +43,7 @@ public:
 	bool IsPasswordDigitCorrect(int32 Index, int32 Digit) const;
 	int32 GetPasswordLength() const { return Password.Num(); }
 
-	void RevealToTeacher(const FVector& Location, float Seconds, EIVRevealReason Reason) const;
+	void RevealToTeacher(const FVector& Location, float Seconds, EIVRevealReason Reason, AIVStudentCharacter* Who = nullptr) const;
 	AIVTeacherCharacter* GetTeacher() const;
 
 	/** 纯函数，方便单独测试。 */

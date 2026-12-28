@@ -8,6 +8,7 @@
 #include "Data/IVMatchConfig.h"
 #include "Engine/World.h"
 #include "Interactables/IVComputerTerminal.h"
+#include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
 
 UIVCalibrationComponent::UIVCalibrationComponent()
@@ -22,6 +23,12 @@ void UIVCalibrationComponent::BeginPlay()
 	{
 		GetWorld()->GetTimerManager().SetTimer(TickTimer, this, &UIVCalibrationComponent::TickServer, TickInterval, true);
 	}
+}
+
+void UIVCalibrationComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(UIVCalibrationComponent, FocusCharges);
 }
 
 AIVStudentCharacter& UIVCalibrationComponent::GetStudent() const

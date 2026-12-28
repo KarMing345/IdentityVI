@@ -10,7 +10,8 @@ import sys
 
 import unreal
 
-sys.path.insert(0, "D:/UE/IdentityVI/Tools/Art")
+PROJECT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))).replace("\\", "/")
+sys.path.insert(0, PROJECT + "/Tools/Art")
 import layout as L
 
 ROOT = "/Game/IVI"
@@ -151,7 +152,7 @@ def make_blueprints(actions, context):
         "terminal": make_blueprint("BP_Terminal", cls("IVComputerTerminal"), prop_setup((0, 0, 37.5), (0.8, 0.9, 0.75), "SM_Terminal", extra=screen)),
         "door": make_blueprint("BP_ExitDoor", cls("IVExitDoor"), prop_setup((0, 0, 150), (0.3, 3.0, 3.0), "SM_ExitDoor", "SM_ExitDoorOpen")),
         "chair": make_blueprint("BP_DetentionChair", cls("IVDetentionChair"), prop_setup((0, 0, 30), (0.7, 0.7, 0.6), "SM_DetentionChair")),
-        "cart": make_blueprint("BP_BookCart", cls("IVBookCart"), prop_setup((0, 115, 90), (0.6, 0.6, 1.8), "SM_BookCart", "SM_BookCartDropped")),
+        "cart": make_blueprint("BP_BookCart", cls("IVBookCart"), prop_setup((0, 75, 90), (0.6, 0.6, 1.8), "SM_BookCart", "SM_BookCartDropped")),
         "vault": make_blueprint("BP_VaultPoint", cls("IVVaultPoint"), prop_setup((0, 0, 55), (0.7, 2.4, 1.1), "SM_Counter")),
         "vent": make_blueprint("BP_Vent", cls("IVVent"), prop_setup((0, 0, 25), (1.0, 1.0, 0.5), "SM_Vent", "SM_VentOpen")),
     }
@@ -271,7 +272,7 @@ class Level:
         world.get_world_settings().set_editor_property("default_game_mode", mode)
         if not self.levels.save_current_level():
             raise RuntimeError("MAPS could not save " + self.path)
-        with open(f"D:/UE/IdentityVI/Saved/ArtSource/placements_{self.name}.json", "w") as out:
+        with open(f"{PROJECT}/Saved/ArtSource/placements_{self.name}.json", "w") as out:
             json.dump(self.placements, out)
         unreal.log("MAPS saved " + self.path)
 
@@ -524,6 +525,9 @@ def main_menu():
     level.finish(cls("IVMainMenuGameMode"))
 
 
+LOBBY_TEACHER_X, LOBBY_STUDENT_X = 420, 290      # the teacher stands in front of the three students
+
+
 def lobby():
     level = Level("L_Lobby")
     windows = west_windows()
@@ -540,7 +544,7 @@ def lobby():
     # seen from the camera the cards run left to right: teacher, scholar, athlete, monitor
     for i, (name, scale) in enumerate((("Teacher", 1.18), ("Scholar", 1.02), ("Athlete", 1.02), ("Monitor", 1.02))):
         side = 1 if CAMERA_LEFT_IS_PLUS_Y else -1
-        doll(level, name, 350, w + side * (1.5 - i) * 110, 0, scale, start=i * 0.7)
+        doll(level, name, LOBBY_TEACHER_X if name == "Teacher" else LOBBY_STUDENT_X, w + side * (1.5 - i) * 110, 0, scale, start=i * 0.7)
     level.light(700, w, 330, 6, 1100, (1.0, 0.84, 0.64), False, 0.0, 60)
     camera(level, 960, w, 122, (350, w, 36), 56)
     level.night(yaw=40, pitch=-32)

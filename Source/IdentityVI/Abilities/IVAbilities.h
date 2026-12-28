@@ -14,13 +14,13 @@ class UIVAbility_RollCall : public UIVAbility
 
 public:
 	UIVAbility_RollCall();
-	virtual void Activate(AIVCharacterBase& Character) const override;
+	virtual void Activate(AIVCharacterBase& Character, AIVStudentCharacter* Target) const override;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IV") float Radius = 2500.f;
 	UPROPERTY(EditDefaultsOnly, Category = "IV") float RevealSeconds = 3.f;
 };
 
-/** 老师："不准跑！"，减速准星方向的一名学生。 */
+/** 老师："不准跑！"，减速面前扇形里的一名学生。方向是老师模型的朝向；按住瞄准时模型跟着镜头转。 */
 UCLASS()
 class UIVAbility_NoRunning : public UIVAbility
 {
@@ -28,16 +28,16 @@ class UIVAbility_NoRunning : public UIVAbility
 
 public:
 	UIVAbility_NoRunning();
-	virtual bool CanActivate(const AIVCharacterBase& Character) const override;
-	virtual void Activate(AIVCharacterBase& Character) const override;
+	virtual bool TurnsToAim() const override { return true; }
+	virtual bool NeedsTarget() const override { return true; }
+	virtual AIVStudentCharacter* FindTarget(const AIVCharacterBase& Character, bool bAiming) const override;
+	virtual bool IsTargetAllowed(const AIVCharacterBase& Character, const AIVStudentCharacter& Student) const override;
+	virtual void Activate(AIVCharacterBase& Character, AIVStudentCharacter* Target) const override;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IV") float Range = 1200.f;
 	UPROPERTY(EditDefaultsOnly, Category = "IV") float HalfAngleDegrees = 15.f;
 	UPROPERTY(EditDefaultsOnly, Category = "IV") float SpeedMultiplier = 0.65f;
 	UPROPERTY(EditDefaultsOnly, Category = "IV") float Seconds = 2.f;
-
-private:
-	AIVStudentCharacter* FindTarget(const AIVCharacterBase& Character) const;
 };
 
 /** 学霸：接下来几次校准的判定区放大一倍。 */
@@ -48,7 +48,7 @@ class UIVAbility_Focus : public UIVAbility
 
 public:
 	UIVAbility_Focus();
-	virtual void Activate(AIVCharacterBase& Character) const override;
+	virtual void Activate(AIVCharacterBase& Character, AIVStudentCharacter* Target) const override;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IV") int32 Charges = 3;
 };
@@ -61,13 +61,13 @@ class UIVAbility_Sprint : public UIVAbility
 
 public:
 	UIVAbility_Sprint();
-	virtual void Activate(AIVCharacterBase& Character) const override;
+	virtual void Activate(AIVCharacterBase& Character, AIVStudentCharacter* Target) const override;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IV") float SpeedMultiplier = 1.3f;
 	UPROPERTY(EditDefaultsOnly, Category = "IV") float Seconds = 3.f;
 };
 
-/** 班长：给最近的一名队友加速。 */
+/** 班长：给一名队友加速：短按是最近的，按住可以自己选。 */
 UCLASS()
 class UIVAbility_Cover : public UIVAbility
 {
@@ -75,13 +75,12 @@ class UIVAbility_Cover : public UIVAbility
 
 public:
 	UIVAbility_Cover();
-	virtual bool CanActivate(const AIVCharacterBase& Character) const override;
-	virtual void Activate(AIVCharacterBase& Character) const override;
+	virtual bool NeedsTarget() const override { return true; }
+	virtual AIVStudentCharacter* FindTarget(const AIVCharacterBase& Character, bool bAiming) const override;
+	virtual bool IsTargetAllowed(const AIVCharacterBase& Character, const AIVStudentCharacter& Student) const override;
+	virtual void Activate(AIVCharacterBase& Character, AIVStudentCharacter* Target) const override;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IV") float Radius = 800.f;
 	UPROPERTY(EditDefaultsOnly, Category = "IV") float SpeedMultiplier = 1.2f;
 	UPROPERTY(EditDefaultsOnly, Category = "IV") float Seconds = 3.f;
-
-private:
-	AIVStudentCharacter* FindTarget(const AIVCharacterBase& Character) const;
 };

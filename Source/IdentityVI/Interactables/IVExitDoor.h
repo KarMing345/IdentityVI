@@ -6,7 +6,7 @@
 
 class UBoxComponent;
 
-/** 出口门。学生按住交互键占用键盘，再逐位输入数字；正确的数字会保留。 */
+/** 出口门。学生按住鼠标左键占用键盘，再逐位输入数字；正确的数字会保留。 */
 UCLASS()
 class IDENTITYVI_API AIVExitDoor : public AIVInteractable
 {
@@ -28,6 +28,7 @@ public:
 
 	virtual bool CanInteract(const AIVCharacterBase& Character) const override;
 	virtual float GetInteractSeconds(const AIVCharacterBase& Character) const override;
+	virtual EIVInteractKey GetKey(const AIVCharacterBase& Character) const override { return EIVInteractKey::Hold; }
 	virtual float GetWorkRate(const AIVCharacterBase& Character, int32 NumParticipants) const override;
 	virtual void OnInteractCompleted(const TArray<AIVCharacterBase*>& Participants) override;
 	virtual void OnAllParticipantsLeft() override { PendingDigit = INDEX_NONE; }

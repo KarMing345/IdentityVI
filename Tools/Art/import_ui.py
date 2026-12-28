@@ -4,7 +4,7 @@ import os
 
 import unreal
 
-SRC = "D:/UE/IdentityVI/Saved/ArtSource/UI"
+SRC = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))).replace("\\", "/") + "/Saved/ArtSource/UI"
 UI = "/Game/IVI/UI"
 FONTS = "C:/Program Files/Epic Games/UE_5.8/Engine/Content/Editor/Slate/Fonts"
 EAL = unreal.EditorAssetLibrary

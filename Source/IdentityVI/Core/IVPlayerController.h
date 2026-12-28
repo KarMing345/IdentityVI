@@ -5,6 +5,7 @@
 #include "GameFramework/PlayerController.h"
 #include "IVPlayerController.generated.h"
 
+class AIVStudentCharacter;
 class UIVHUDWidget;
 class UIVLeaveWidget;
 
@@ -17,6 +18,8 @@ struct FIVRevealMarker
 	FVector Location = FVector::ZeroVector;
 	double EndTime = 0.0;
 	EIVRevealReason Reason = EIVRevealReason::Noise;
+	/** 点名找到的学生：标记跟着人走。其他原因为空。 */
+	TWeakObjectPtr<AIVStudentCharacter> Who;
 };
 
 UCLASS()
@@ -51,7 +54,7 @@ public:
 
 	/** 只发给老师：在 Seconds 秒内标出一个位置。 */
 	UFUNCTION(Client, Reliable)
-	void ClientRevealLocation(FVector Location, float Seconds, EIVRevealReason Reason);
+	void ClientRevealLocation(FVector Location, float Seconds, EIVRevealReason Reason, AIVStudentCharacter* Who);
 
 protected:
 	UFUNCTION(BlueprintImplementableEvent, Category = "IV")

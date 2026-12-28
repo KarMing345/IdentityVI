@@ -238,8 +238,21 @@ namespace IVUI
 		return Row;
 	}
 
+	const TCHAR* GetKeyIcon(const FString& Key)
+	{
+		return Key == TEXT("Left click") ? TEXT("IconMouseLeft") : Key == TEXT("Right click") ? TEXT("IconMouseRight") : nullptr;
+	}
+
 	void AddKey(UWidgetTree& Tree, UPanelWidget& Parent, const FString& Key)
 	{
+		if (const TCHAR* MouseIcon = GetKeyIcon(Key))
+		{
+			UBorder* Cap = MakePanel(Tree, Paper, FMargin(4.f, 3.f), 7.f, FLinearColor(0.45f, 0.36f, 0.22f, 1.f));
+			Parent.AddChild(Cap);
+			SetSpacing(*Cap, FMargin(0.f, 0.f, 10.f, 0.f), false, VAlign_Center);
+			AddImage(Tree, *Cap, MouseIcon, FVector2D(24.f), Ink);
+			return;
+		}
 		UBorder* Cap = MakePanel(Tree, Paper, FMargin(9.f, 3.f), 7.f, FLinearColor(0.45f, 0.36f, 0.22f, 1.f));
 		Parent.AddChild(Cap);
 		SetSpacing(*Cap, FMargin(0.f, 0.f, 10.f, 0.f), false, VAlign_Center);
@@ -355,9 +368,9 @@ namespace IVUI
 				AddText(Tree, *Line, Row.Value, 12, TextColor, 0.f);
 			}
 		};
-		const TPair<const TCHAR*, const TCHAR*> Everyone[] = { { TEXT("WASD"), TEXT("Move") }, { TEXT("Mouse"), TEXT("Look around") }, { TEXT("E"), TEXT("Interact. Tap to climb or push, hold for the rest") }, { TEXT("Tab"), TEXT("Big map") }, { TEXT("Esc"), TEXT("Menu") } };
-		const TPair<const TCHAR*, const TCHAR*> Students[] = { { TEXT("Ctrl"), TEXT("Sneak, makes no noise") }, { TEXT("Space"), TEXT("Hold to hack. Let go or move to stop") }, { TEXT("Left click"), TEXT("Timing check while hacking") }, { TEXT("Q"), TEXT("Your ability") }, { TEXT("0-9"), TEXT("Type digits at an exit") } };
-		const TPair<const TCHAR*, const TCHAR*> Teachers[] = { { TEXT("Left click"), TEXT("Swing the ruler") }, { TEXT("Q"), TEXT("Roll call") }, { TEXT("F"), TEXT("No running!") }, { TEXT("E"), TEXT("Pick up, then seat in a red chair") } };
+		const TPair<const TCHAR*, const TCHAR*> Everyone[] = { { TEXT("WASD"), TEXT("Move") }, { TEXT("Mouse"), TEXT("Look around") }, { TEXT("E"), TEXT("Interact. Hold to rescue or heal") }, { TEXT("Tab"), TEXT("Big map") }, { TEXT("Esc"), TEXT("Menu") } };
+		const TPair<const TCHAR*, const TCHAR*> Students[] = { { TEXT("Ctrl"), TEXT("Sneak, makes no noise") }, { TEXT("Left click"), TEXT("Hold to hack or open an exit") }, { TEXT("Space"), TEXT("Climb, push a shelf, timing check") }, { TEXT("Q"), TEXT("Your ability. Monitor: hold to aim") }, { TEXT("A D"), TEXT("Tap in turn when caught") }, { TEXT("0-9"), TEXT("Type digits at an exit") } };
+		const TPair<const TCHAR*, const TCHAR*> Teachers[] = { { TEXT("Left click"), TEXT("Swing. Hold for a longer reach") }, { TEXT("Q"), TEXT("Roll call") }, { TEXT("F"), TEXT("No running! Hold to aim") }, { TEXT("E"), TEXT("Pick up, seat, climb, kick") } };
 		Keys(TEXT("Everyone"), Lamp, Everyone);
 		Keys(TEXT("Students"), Sky, Students);
 		Keys(TEXT("Guru Disiplin"), Coral, Teachers);

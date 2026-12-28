@@ -9,9 +9,9 @@
 
 namespace
 {
-	bool Matches(const UIVInteractableComponent& Target, EIVInteractKey Key)
+	bool Matches(const UIVInteractableComponent& Target, const AIVCharacterBase& Character, EIVInteractKey Key)
 	{
-		return Key == EIVInteractKey::Any || Target.UsesHackKey() == (Key == EIVInteractKey::Hack);
+		return Key == EIVInteractKey::Any || Target.GetKey(Character) == Key;
 	}
 }
 
@@ -52,7 +52,7 @@ UIVInteractableComponent* UIVInteractionComponent::FindBestTarget(EIVInteractKey
 	double BestDistance = TNumericLimits<double>::Max();
 	for (UIVInteractableComponent* Item : Registry->Items)
 	{
-		if (!IsValid(Item) || !Matches(*Item, Key) || !Item->CanInteract(Character))
+		if (!IsValid(Item) || !Matches(*Item, Character, Key) || !Item->CanInteract(Character))
 		{
 			continue;
 		}
@@ -74,9 +74,9 @@ void UIVInteractionComponent::RequestStart(EIVInteractKey Key)
 	}
 }
 
-bool UIVInteractionComponent::TryStartTap()
+bool UIVInteractionComponent::TryStartTap(EIVInteractKey Key)
 {
-	UIVInteractableComponent* Target = FindBestTarget(EIVInteractKey::Use);
+	UIVInteractableComponent* Target = FindBestTarget(Key);
 	if (!Target || !Target->IsOnePress(GetCharacter()))
 	{
 		return false;
@@ -90,43 +90,43 @@ void UIVInteractionComponent::RequestStop(EIVInteractKey Key)
 	ServerStop(Key);
 }
 
-void UIVInteractionComponent::UpdateHackKey(bool bDown)
+void UIVInteractionComponent::UpdateHoldKey(bool bDown)
 {
 	if (!bDown)
 	{
-		if (HackHold == EHackHold::Working)
+		if (HoldStep == EHoldStep::Working)
 		{
-			RequestStop(EIVInteractKey::Hack);
+			RequestStop(EIVInteractKey::Hold);
 		}
-		HackHold = EHackHold::Released;
+		HoldStep = EHoldStep::Released;
 		return;
 	}
 	constexpr double AnswerSeconds = 0.6;	// 超过这个时间服务器还没答应，就当作没开始
 	const double Now = GetWorld()->GetTimeSeconds();
 	const bool bMoving = !GetCharacter().GetCharacterMovement()->GetCurrentAcceleration().IsNearlyZero();
-	switch (HackHold)
+	switch (HoldStep)
 	{
-	case EHackHold::Released:
-		HackHold = EHackHold::Waiting;
+	case EHoldStep::Released:
+		HoldStep = EHoldStep::Waiting;
 		break;
-	case EHackHold::Waiting:
-		// 跑到电脑前就先按住也可以，停下来才开始
-		if (!bMoving && GetCharacter().GetVelocity().SizeSquared2D() < FMath::Square(10.0) && FindBestTarget(EIVInteractKey::Hack))
+	case EHoldStep::Waiting:
+		// 跑到电脑或门前就先按住也可以，停下来才开始
+		if (!bMoving && GetCharacter().GetVelocity().SizeSquared2D() < FMath::Square(10.0) && FindBestTarget(EIVInteractKey::Hold))
 		{
-			RequestStart(EIVInteractKey::Hack);
-			HackHold = EHackHold::Working;
-			HackRequestTime = Now;
+			RequestStart(EIVInteractKey::Hold);
+			HoldStep = EHoldStep::Working;
+			HoldRequestTime = Now;
 		}
 		break;
-	case EHackHold::Working:
+	case EHoldStep::Working:
 		if (bMoving)
 		{
-			RequestStop(EIVInteractKey::Hack);
-			HackHold = EHackHold::Broken;
+			RequestStop(EIVInteractKey::Hold);
+			HoldStep = EHoldStep::Broken;
 		}
-		else if (!ActiveTarget && Now - HackRequestTime > AnswerSeconds)
+		else if (!ActiveTarget && Now - HoldRequestTime > AnswerSeconds)
 		{
-			HackHold = EHackHold::Broken;
+			HoldStep = EHoldStep::Broken;
 		}
 		break;
 	default:
@@ -158,7 +158,7 @@ void UIVInteractionComponent::ServerStart_Implementation(UIVInteractableComponen
 void UIVInteractionComponent::ServerStop_Implementation(EIVInteractKey Key)
 {
 	// 在服务器判断：快速点一下时，客户端可能还不知道自己已经开始了
-	if (ActiveTarget && !ActiveTarget->IsTap() && Matches(*ActiveTarget, Key))
+	if (ActiveTarget && !ActiveTarget->IsTap() && Matches(*ActiveTarget, GetCharacter(), Key))
 	{
 		StopInteraction();
 	}

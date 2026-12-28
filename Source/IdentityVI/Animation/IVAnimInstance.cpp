@@ -37,6 +37,8 @@ namespace
 		// GroundSpeed = 2 * reach / (stance * 秒数)，数值见 moves.py
 		{ TEXT("SneakWalk"), 128.f, 1.7f },
 		{ TEXT("Teacher_Run"), 329.f, 1.4f },
+		{ TEXT("Hurt_Run"), 281.f, 1.7f },
+		{ TEXT("Hurt_Walk"), 53.f, 2.2f },
 		{ TEXT("Run"), 355.f, 1.5f },
 		{ TEXT("Walk"), 59.f, 2.2f },
 		{ TEXT("Crawl"), 36.f, 1.9f },
@@ -182,14 +184,14 @@ void UIVAnimInstance::NativeInitializeAnimation()
 	// 换职业模型时会重新初始化；先读好，对局中就不会卡顿
 	if (Cast<AIVTeacherCharacter>(TryGetPawnOwner()))
 	{
-		for (const TCHAR* Name : { TEXT("Teacher_Idle"), TEXT("Teacher_Walk"), TEXT("Teacher_Run"), TEXT("Attack"), TEXT("RollCall"), TEXT("NoRunning"), TEXT("Grab"), TEXT("Carry"), TEXT("Stunned"), TEXT("Push"), TEXT("Kick"), TEXT("Place"), TEXT("ClimbOver"), TEXT("Teacher_Wipe"), TEXT("Teacher_Look"), TEXT("Teacher_Menu") })
+		for (const TCHAR* Name : { TEXT("Teacher_Idle"), TEXT("Teacher_Walk"), TEXT("Teacher_Run"), TEXT("Attack"), TEXT("Charge"), TEXT("RollCall"), TEXT("NoRunning"), TEXT("Grab"), TEXT("Carry"), TEXT("Stunned"), TEXT("Push"), TEXT("Kick"), TEXT("Place"), TEXT("ClimbOver"), TEXT("Teacher_Wipe"), TEXT("Teacher_Look"), TEXT("Teacher_Menu") })
 		{
 			Find(Name);
 		}
 	}
 	else if (Cast<AIVStudentCharacter>(TryGetPawnOwner()))
 	{
-		for (const TCHAR* Name : { TEXT("Idle"), TEXT("Walk"), TEXT("Sneak"), TEXT("SneakWalk"), TEXT("Hack"), TEXT("Help"), TEXT("Keypad"), TEXT("Push"), TEXT("ClimbOver"), TEXT("PushOver"), TEXT("Hit"), TEXT("Down"), TEXT("Crawl"), TEXT("Carried"), TEXT("Detained"), TEXT("Hurt_Idle"), TEXT("Hurt_Run"), TEXT("Fall"), TEXT("GetUp"), TEXT("Freed"), TEXT("Cheer"), TEXT("Look") })
+		for (const TCHAR* Name : { TEXT("Idle"), TEXT("Walk"), TEXT("Sneak"), TEXT("SneakWalk"), TEXT("Hack"), TEXT("Help"), TEXT("Keypad"), TEXT("Push"), TEXT("ClimbOver"), TEXT("PushOver"), TEXT("Hit"), TEXT("Down"), TEXT("Crawl"), TEXT("Carried"), TEXT("Detained"), TEXT("Hurt_Idle"), TEXT("Hurt_Run"), TEXT("Hurt_Walk"), TEXT("Fall"), TEXT("GetUp"), TEXT("Freed"), TEXT("Cheer"), TEXT("Look") })
 		{
 			Find(Name);
 		}
@@ -204,7 +206,7 @@ FName UIVAnimInstance::ChooseBase(const AIVCharacterBase& Character, float Speed
 
 	if (const AIVTeacherCharacter* Teacher = Cast<AIVTeacherCharacter>(&Character))
 	{
-		if (Teacher->IsDizzy())
+		if (Teacher->IsDizzy() || Teacher->HasSpeedReason(EIVSpeedReason::Stagger))
 		{
 			return TEXT("Stunned");
 		}
@@ -256,9 +258,9 @@ FName UIVAnimInstance::ChooseBase(const AIVCharacterBase& Character, float Speed
 	{
 		return bMoving ? TEXT("SneakWalk") : TEXT("Sneak");
 	}
-	if (Student->GetStatus()->GetState() == EIVStudentState::Warned && (!bMoving || Speed > RunSpeed))
+	if (Student->GetStatus()->GetState() == EIVStudentState::Warned)
 	{
-		return bMoving ? TEXT("Hurt_Run") : TEXT("Hurt_Idle");
+		return !bMoving ? TEXT("Hurt_Idle") : Speed > RunSpeed ? TEXT("Hurt_Run") : TEXT("Hurt_Walk");
 	}
 	return !bMoving ? FName(TEXT("Idle")) : Speed > RunSpeed ? Student->GetMoveName(TEXT("Run")) : FName(TEXT("Walk"));
 }
@@ -305,11 +307,12 @@ void UIVAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 
 	const AIVTeacherCharacter* Teacher = Cast<AIVTeacherCharacter>(Character);
 	const bool bCarrying = Teacher && Teacher->GetCarriedStudent();
-	if (bCarrying && !Carry.Sequence)
+	const bool bCharging = Teacher && Teacher->IsCharging();
+	if (bCarrying || bCharging)
 	{
-		Carry.Sequence = Find(TEXT("Carry"));
+		Carry.Sequence = Find(bCarrying ? TEXT("Carry") : TEXT("Charge"));
 	}
-	Carry.Weight = FMath::Clamp(Carry.Weight + (bCarrying ? 1.f : -1.f) * DeltaSeconds / 0.25f, 0.f, 1.f);
+	Carry.Weight = FMath::Clamp(Carry.Weight + (bCarrying || bCharging ? 1.f : -1.f) * DeltaSeconds / 0.25f, 0.f, 1.f);
 	Advance(Carry, DeltaSeconds);
 
 	UpdateLean(*Character, Speed, DeltaSeconds);
@@ -367,7 +370,7 @@ void UIVAnimInstance::UpdateExtras(const AIVCharacterBase& Character, float Spee
 {
 	const AIVTeacherCharacter* Teacher = Cast<AIVTeacherCharacter>(&Character);
 	const bool bCarrying = Teacher && Teacher->GetCarriedStudent();
-	if (bWasCarrying && !bCarrying && !Teacher->IsDizzy())
+	if (bWasCarrying && !bCarrying && !Teacher->IsDizzy() && !Teacher->HasSpeedReason(EIVSpeedReason::Stagger))
 	{
 		PlayAction(TEXT("Place"));
 	}

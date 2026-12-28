@@ -1,7 +1,7 @@
 #include "Components/IVAbilityComponent.h"
 
 #include "Abilities/IVAbility.h"
-#include "Characters/IVCharacterBase.h"
+#include "Characters/IVStudentCharacter.h"
 #include "Core/IVGameState.h"
 #include "Engine/World.h"
 #include "GameFramework/GameStateBase.h"
@@ -25,7 +25,7 @@ void UIVAbilityComponent::SetAbilities(const TArray<TSubclassOf<UIVAbility>>& In
 	CooldownEndTimes.Reset();
 }
 
-void UIVAbilityComponent::ServerActivate_Implementation(uint8 Slot)
+void UIVAbilityComponent::ServerActivate_Implementation(uint8 Slot, AIVStudentCharacter* Wanted)
 {
 	AIVCharacterBase* Character = CastChecked<AIVCharacterBase>(GetOwner());
 	if (!Abilities.IsValidIndex(Slot) || !Abilities[Slot] || !Character->CanAct() || GetCooldownRemaining(Slot) > 0.f)
@@ -38,22 +38,27 @@ void UIVAbilityComponent::ServerActivate_Implementation(uint8 Slot)
 		return;
 	}
 	const UIVAbility* Ability = Abilities[Slot].GetDefaultObject();
-	if (!Ability->CanActivate(*Character))
+	AIVStudentCharacter* Target = nullptr;
+	if (Ability->NeedsTarget())
 	{
-		return;
+		Target = IsValid(Wanted) && Ability->IsTargetAllowed(*Character, *Wanted) ? Wanted : Ability->FindTarget(*Character, false);
+		if (!Target)
+		{
+			return;	// 没有选到人就不消耗 CD
+		}
 	}
 	if (CooldownEndTimes.Num() < Abilities.Num())
 	{
 		CooldownEndTimes.SetNumZeroed(Abilities.Num());
 	}
 	CooldownEndTimes[Slot] = GetServerTime() + Ability->CooldownSeconds;
-	MulticastActivated(Slot);
-	Ability->Activate(*Character);
+	MulticastActivated(Slot, Target);
+	Ability->Activate(*Character, Target);
 }
 
-void UIVAbilityComponent::MulticastActivated_Implementation(uint8 Slot)
+void UIVAbilityComponent::MulticastActivated_Implementation(uint8 Slot, AIVStudentCharacter* Target)
 {
-	CastChecked<AIVCharacterBase>(GetOwner())->PlayAbilityVisuals(Slot);
+	CastChecked<AIVCharacterBase>(GetOwner())->PlayAbilityVisuals(Slot, Target);
 }
 
 float UIVAbilityComponent::GetCooldownRemaining(int32 Slot) const

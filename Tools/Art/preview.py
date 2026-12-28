@@ -7,7 +7,7 @@ import sys
 import bpy
 from mathutils import Vector
 
-OUT = "D:/UE/IdentityVI/Saved/ArtSource"
+OUT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))).replace("\\", "/") + "/Saved/ArtSource"
 args = sys.argv[sys.argv.index("--") + 1:]
 target, columns, names = args[0], int(args[1]), args[2:]
 bpy.ops.wm.read_factory_settings(use_empty=True)

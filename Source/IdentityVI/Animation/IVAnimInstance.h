@@ -20,7 +20,7 @@ struct FIVAnimLayer
 /**
  * 角色动作：全部是自己做的 /Game/IVI/Anims/A_<Name>（由 Tools/Art/moves.py 生成），不用动画蓝图。
  * 每个客户端根据已经复制的状态自己选动作，只是表现，不影响规则。
- *   基础动作（站、跑、破解……） → 抱人时的上半身 → 一次性动作（攻击、受击……） → 转弯和加减速时倾斜、头看向镜头方向
+ *   基础动作（站、跑、破解……） → 抱人或蓄力时的上半身 → 一次性动作（攻击、受击……） → 转弯和加减速时倾斜、头看向镜头方向
  */
 UCLASS()
 class IDENTITYVI_API UIVAnimInstance : public UAnimInstance

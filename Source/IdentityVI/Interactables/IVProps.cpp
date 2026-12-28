@@ -48,6 +48,11 @@ float AIVBookCart::GetInteractSeconds(const AIVCharacterBase& Character) const
 	return Character.IsA<AIVTeacherCharacter>() ? UIVMatchConfig::Get(this).CartBreakSeconds : 0.f;
 }
 
+EIVInteractKey AIVBookCart::GetKey(const AIVCharacterBase& Character) const
+{
+	return Character.IsA<AIVStudentCharacter>() ? EIVInteractKey::Jump : EIVInteractKey::Use;
+}
+
 void AIVBookCart::OnInteractCompleted(const TArray<AIVCharacterBase*>& Participants)
 {
 	const UIVMatchConfig& Config = UIVMatchConfig::Get(this);
@@ -56,7 +61,7 @@ void AIVBookCart::OnInteractCompleted(const TArray<AIVCharacterBase*>& Participa
 		const FTransform& Place = GetActorTransform();
 		const FVector Local = Place.InverseTransformPosition(Student->GetActorLocation());
 		const double Side = Local.X > 0.0 ? 1.0 : -1.0;
-		const double Y = FMath::Clamp(Local.Y, -80.0, 80.0);
+		const double Y = FMath::Clamp(Local.Y, -60.0, 60.0);
 		if (CartState == EIVCartState::Dropped)
 		{
 			constexpr float BodyHeight = 48.f;
@@ -67,7 +72,7 @@ void AIVBookCart::OnInteractCompleted(const TArray<AIVCharacterBase*>& Participa
 		}
 		// 退到架子倒下的范围外面，才不会被自己推倒的架子压住
 		const FVector Stand(Side * FMath::Max(FMath::Abs(Local.X), 85.0), Local.Y, Local.Z);
-		Student->PushOver(*this, Place.TransformPosition(Stand), Place.TransformPosition(FVector(0.0, 115.0, 0.0)), Config.CartDropSeconds);
+		Student->PushOver(*this, Place.TransformPosition(Stand), Place.TransformPosition(FVector(0.0, 75.0, 0.0)), Config.CartDropSeconds);
 		Student->GetNoise()->AddNoise(Config.NoiseCart);
 		CartState = EIVCartState::Falling;
 		GetWorldTimerManager().SetTimer(LandTimer, this, &AIVBookCart::Land, Config.CartDropSeconds, false);
@@ -99,7 +104,7 @@ void AIVBookCart::Tick(float DeltaSeconds)
 	{
 		// 学生先顶一下，架子才开始倒，越倒越快。Center 和 Half 是 props.py 里站着的架子的中心与半尺寸
 		constexpr double ShoveSeconds = 0.14;
-		const FVector Center(0.0, 115.0, 88.0);
+		const FVector Center(0.0, 75.0, 88.0);
 		const FVector2D Half(28.0, 88.0);
 		const double Seconds = FMath::Max(UIVMatchConfig::Get(this).CartDropSeconds - ShoveSeconds, 0.1);
 		const double Alpha = FMath::Pow(FMath::Clamp((FallTime - ShoveSeconds) / Seconds, 0.0, 1.0), 2.2);
@@ -169,6 +174,11 @@ bool AIVVaultPoint::CanInteract(const AIVCharacterBase& Character) const
 float AIVVaultPoint::GetInteractSeconds(const AIVCharacterBase& Character) const
 {
 	return 0.f;	// 按下就开始爬
+}
+
+EIVInteractKey AIVVaultPoint::GetKey(const AIVCharacterBase& Character) const
+{
+	return Character.IsA<AIVStudentCharacter>() ? EIVInteractKey::Jump : EIVInteractKey::Use;
 }
 
 void AIVVaultPoint::OnInteractCompleted(const TArray<AIVCharacterBase*>& Participants)

@@ -95,6 +95,17 @@ void UIVSmokeTest::Tick(float DeltaTime)
 		NextAutopilotTime = Now + 0.25;
 		TickAutopilot(*Player);
 	}
+	// 坐上椅子一秒后自己看到的画面
+	const AIVStudentCharacter* OwnStudent = Player->GetPawn<AIVStudentCharacter>();
+	if (!OwnStudent || OwnStudent->GetStatus()->GetState() != EIVStudentState::Detained)
+	{
+		SeatedTime = Now;
+	}
+	else if (!bSeatedShot && Now - SeatedTime > 0.5)
+	{
+		bSeatedShot = true;
+		Shot(TEXT("seated_view"));
+	}
 	if (Match->GetPhase() == EIVMatchPhase::Finished && !bSummaryLogged)
 	{
 		bSummaryLogged = true;
@@ -462,26 +473,27 @@ void UIVSmokeTest::BuildMechanicsSteps()
 
 	const auto IsHacking = [=] { return Scholar->GetInteraction()->GetActiveTarget() == Terminal->GetInteractable(); };
 	const auto StepSeconds = [this] { return GetWorld()->GetTimeSeconds() - StepStartTime; };
-	Steps.Add({ TEXT("holding Space hacks"),
+	Steps.Add({ TEXT("holding the left button hacks"),
 		[=, this]
 		{
 			PlaceNear(Scholar, Terminal->GetActorLocation(), 130.0);
-			GiveOrders(TEXT("Scholar=Space,CalibPerfect"));
+			GiveOrders(TEXT("Scholar=Hold,CalibPerfect"));
 		},
 		[=] { return StepSeconds() > 2.0 && Terminal->GetInteractable()->GetProgress() > 0.f && IsHacking(); } });
-	Steps.Add({ TEXT("letting go of Space stops at once"), [this] { GiveOrders(TEXT("Scholar=")); },
+	Steps.Add({ TEXT("letting go stops at once"), [this] { GiveOrders(TEXT("Scholar=")); },
 		[=] { return !IsHacking() && StepSeconds() > 0.5; } });
-	Steps.Add({ TEXT("hacking again"), [this] { GiveOrders(TEXT("Scholar=Space,CalibPerfect")); }, [=] { return IsHacking() && StepSeconds() > 0.5; } });
-	Steps.Add({ TEXT("moving stops the hack with Space still down"), [this] { GiveOrders(TEXT("Scholar=Space,Run")); },
+	Steps.Add({ TEXT("hacking again"), [this] { GiveOrders(TEXT("Scholar=Hold,CalibPerfect")); }, [=] { return IsHacking() && StepSeconds() > 0.5; } });
+	Steps.Add({ TEXT("moving stops the hack with the button still down"), [this] { GiveOrders(TEXT("Scholar=Hold,Run")); },
 		[=] { return !IsHacking() && Scholar->GetVelocity().Size2D() > 50.0; } });
+	// 停稳了才放回去，不然惯性会把学生带离电脑
+	Steps.Add({ TEXT("scholar stands still again"), [this] { GiveOrders(TEXT("Scholar=Hold")); }, [=] { return StepSeconds() > 0.4 && Scholar->GetVelocity().IsNearlyZero(); } });
 	Steps.Add({ TEXT("the hack does not come back by itself"),
 		[=, this]
 		{
-			GiveOrders(TEXT("Scholar=Space"));
 			PlaceNear(Scholar, Terminal->GetActorLocation(), 130.0);
 			bCameBack = false;
 		},
-		[=, this] { bCameBack |= StepSeconds() > 0.5 && IsHacking(); return StepSeconds() > 1.5 && !bCameBack; } });
+		[=, this] { bCameBack |= StepSeconds() > 0.5 && IsHacking(); return StepSeconds() > 1.5 && !bCameBack && Terminal->GetInteractable()->IsInRange(*Scholar); } });
 	Steps.Add({ TEXT("perfect calibration gives bonus progress"),
 		[=, this]
 		{
@@ -569,15 +581,17 @@ void UIVSmokeTest::BuildMechanicsSteps()
 				Shot(TEXT("footprints"));
 			}
 			const TActorIterator<AIVFootprints> Prints(GetWorld());
-			const bool bDone = StepSeconds() > 2.2 && Prints && Prints->GetNumVisible() >= 5;
+			// 只有老师那台电脑有脚印；老师不是房主时，由他自己的日志证明
+			APlayerController* Host = GetWorld()->GetFirstPlayerController();
+			const bool bDone = StepSeconds() > 2.2 && (Host->GetPawn() != Teacher || (Prints && Prints->GetNumVisible() >= 5));
 			if (bDone)
 			{
-				GetWorld()->GetFirstPlayerController()->SetViewTarget(Teacher);
+				Host->SetViewTarget(Host->GetPawn());
 			}
 			return bDone;
 		} });
 	Steps.Add({ TEXT("teacher uses both abilities"),
-		[this] { GiveOrders(TEXT("Athlete=Run;Teacher=Aim,Ability0,Ability1")); },
+		[this] { GiveOrders(TEXT("Athlete=Run;Teacher=Aim,Ability0,AimCast")); },
 		[=, this]
 		{
 			return SpeedIs(Athlete, Config().StudentRunSpeed * 0.65f) && Teacher->GetAbilities()->GetCooldownRemaining(0) > 0.f
@@ -662,13 +676,115 @@ void UIVSmokeTest::BuildMechanicsSteps()
 			return FVector::DotProduct(Scholar->GetActorLocation() - Shelf->GetActorLocation(), ShelfSide) < -50.0
 				&& !Scholar->IsManeuvering() && Scholar->GetCharacterMovement()->IsMovingOnGround();
 		} });
+	// 攻击：同样的距离，点一下打不到，蓄满才打得到；挥空都会变慢
+	const auto FaceStudent = [=, this](AIVStudentCharacter* Student, double Distance)
+	{
+		PlaceNear(Student, Lane, 0.0);
+		PlaceNear(Teacher, Lane + FVector(Distance, 0.0, 0.0), 0.0);
+		Teacher->SetActorRotation(FRotator(0.0, 180.0, 0.0));
+	};
+	const auto WatchedBy = [](const AIVStudentCharacter* Student) -> const AActor* { return Student->GetController<APlayerController>()->GetViewTarget(); };
+	constexpr double JustOutOfReach = 275.0;
+	Steps.Add({ TEXT("a quick swing misses and slows the teacher"),
+		[=, this]
+		{
+			PlaceNear(Scholar, Second->GetActorLocation(), 130.0);
+			FaceStudent(Athlete, JustOutOfReach);
+			GiveOrders(TEXT("Scholar=;Teacher=Aim,TapSwing"));
+		},
+		[=, this] { return Athlete->GetStatus()->GetState() == EIVStudentState::Healthy && Teacher->HasSpeedReason(EIVSpeedReason::Recover) && SpeedIs(Teacher, Config().TeacherSpeed * Config().AttackMissSpeed); } });
+	Steps.Add({ TEXT("a charged swing reaches further"),
+		[=, this]
+		{
+			FaceStudent(Athlete, JustOutOfReach);
+			GiveOrders(TEXT("Teacher=Aim,ChargeSwing"));
+		},
+		[=] { return Athlete->GetStatus()->GetState() == EIVStudentState::Warned; } });
+	Steps.Add({ TEXT("teacher picks the student up"),
+		[=, this]
+		{
+			Athlete->GetStatus()->ApplyHit();
+			Athlete->GetStatus()->TrySetState(EIVStudentState::Downed);	// 刚被打中，还在无敌时间里
+			PlaceNear(Teacher, Athlete->GetActorLocation(), 110.0);
+			GiveOrders(TEXT("Teacher=Interact"));
+		},
+		[=, this] { return Teacher->GetCarriedStudent() == Athlete && WatchedBy(Athlete) == Teacher && StepSeconds() > 1.0; } });
+	Steps.Add({ TEXT("tapping A and D breaks free and staggers the teacher"),
+		[this] { GiveOrders(TEXT("Teacher=;Athlete=Struggle")); },
+		[=, this]
+		{
+			// 不按要 15 秒；一秒按十下，应该快得多
+			return Athlete->GetStatus()->GetState() == EIVStudentState::Warned && !Teacher->GetCarriedStudent() && WatchedBy(Athlete) == Athlete
+				&& Teacher->HasSpeedReason(EIVSpeedReason::Stagger) && !Teacher->CanAct() && StepSeconds() < Config().StruggleSeconds * 0.7;
+		} });
+	Steps.Add({ TEXT("the hurt student limps"),
+		[=, this] { PlaceNear(Teacher, TeacherHome, 0.0); PlaceNear(Athlete, Lane, 0.0); GiveOrders(TEXT("Athlete=Run"));
+			ACameraActor* Camera = GetWorld()->SpawnActor<ACameraActor>(Lane + FVector(120.0, -330.0, 30.0), FRotator(-6.0, 90.0, 0.0));
+			Camera->GetCameraComponent()->bConstrainAspectRatio = false;
+			GetWorld()->GetFirstPlayerController()->SetViewTarget(Camera);
+			LimpShots = 0;
+		},
+		[=, this]
+		{
+			// 侧面连拍，看得出一拐一拐
+			if (LimpShots < 6 && StepSeconds() > 0.45 + LimpShots * 0.11)
+			{
+				Shot(TEXT("limp_") + FString::FromInt(LimpShots++));
+			}
+			const bool bDone = StepSeconds() > 2.5 && Athlete->GetVelocity().Size2D() > Config().StudentRunSpeed * 0.9f;
+			if (bDone)
+			{
+				APlayerController* Host = GetWorld()->GetFirstPlayerController();
+				Host->SetViewTarget(Host->GetPawn());
+			}
+			return bDone;
+		} });
+	const TSharedRef<TArray<float>> Detention = MakeShared<TArray<float>>();
+	Steps.Add({ TEXT("teacher catches the student again"),
+		[=, this]
+		{
+			Athlete->GetStatus()->TrySetState(EIVStudentState::Downed);
+			PlaceNear(Teacher, Athlete->GetActorLocation(), 110.0);
+			GiveOrders(TEXT("Athlete=;Teacher=Interact"));
+		},
+		[=, this] { return Teacher->GetCarriedStudent() == Athlete; } });
+	Steps.Add({ TEXT("student is seated"),
+		[=, this] { PlaceNear(Teacher, Chair->GetActorLocation(), 130.0); },
+		[=, this] { return Chair->GetOccupant() == Athlete && WatchedBy(Athlete) == Athlete; } });
+	Steps.Add({ TEXT("detention crawls while the teacher stays near"),
+		[=, this]
+		{
+			GiveOrders(TEXT("Teacher="));
+			Detention->Add(Athlete->GetStatus()->GetDetentionProgress());
+		},
+		[=] { return StepSeconds() > 3.0 && Athlete->GetStatus()->GetState() == EIVStudentState::Detained; } });
+	Steps.Add({ TEXT("detention runs normally once the teacher leaves"),
+		[=, this]
+		{
+			Detention->Add(Athlete->GetStatus()->GetDetentionProgress());
+			PlaceNear(Teacher, FVector::Dist(TeacherHome, Chair->GetActorLocation()) > 1000.0 ? TeacherHome : Lane, 0.0);
+		},
+		[=]
+		{
+			if (StepSeconds() < 3.0)
+			{
+				return false;
+			}
+			const float Near = (*Detention)[1] - (*Detention)[0];
+			const float Away = Athlete->GetStatus()->GetDetentionProgress() - (*Detention)[1];
+			UE_LOG(LogIV, Display, TEXT("SMOKE detention in 3 s: %.4f with the teacher near, %.4f without"), Near, Away);
+			return Near > 0.f && Near < Away * 0.4f;
+		} });
+	Steps.Add({ TEXT("student leaves the chair"), [=] { Athlete->GetStatus()->TrySetState(EIVStudentState::Warned); Athlete->GetStatus()->TrySetState(EIVStudentState::Healthy); },
+		[=, this] { return !Chair->GetOccupant() && StepSeconds() > 0.5; } });
 	Steps.Add({ TEXT("downed student recovers to the limit only"),
 		[=, this]
 		{
 			GiveOrders(TEXT("Athlete="));
 			PlaceNear(Athlete, Lane, 0.0);
-			Athlete->GetStatus()->ApplyHit();
-			Athlete->GetStatus()->ApplyHit();
+			// 刚离开椅子有 3 秒打不中，所以直接改状态
+			Athlete->GetStatus()->TrySetState(EIVStudentState::Warned);
+			Athlete->GetStatus()->TrySetState(EIVStudentState::Downed);
 		},
 		[=, this]
 		{
@@ -795,6 +911,25 @@ void UIVSmokeTest::TickOrders(AIVPlayerController& Player)
 		UE_LOG(LogIV, Display, TEXT("SMOKE LOCAL spectating a teammate"));
 	}
 
+	if (const TActorIterator<AIVFootprints> Prints(GetWorld()); !bPrintsLogged && Prints && Prints->GetNumVisible() >= 5)
+	{
+		bPrintsLogged = true;
+		UE_LOG(LogIV, Display, TEXT("SMOKE LOCAL footprints are visible"));
+	}
+	// 每台电脑自己确认：被抱着时看老师，放开后看自己
+	const bool bCarried = Own->GetStudentState() == EIVStudentState::Carried;
+	if (bCarried && !bWatchedTeacher && Cast<AIVTeacherCharacter>(Player.GetViewTarget()))
+	{
+		bWatchedTeacher = true;
+		Shot(TEXT("carried_view"));
+		UE_LOG(LogIV, Display, TEXT("SMOKE LOCAL carried: watching the teacher"));
+	}
+	else if (bWatchedTeacher && !bCarried && Character && Player.GetViewTarget() == Character)
+	{
+		bWatchedTeacher = false;
+		UE_LOG(LogIV, Display, TEXT("SMOKE LOCAL released: own view again"));
+	}
+
 	const double Now = GetWorld()->GetTimeSeconds();
 	const bool bSlowTick = Now >= NextOrderTime;
 	if (bSlowTick)
@@ -824,6 +959,11 @@ void UIVSmokeTest::TickOrders(AIVPlayerController& Player)
 				bTapped = false;
 			}
 		}
+	}
+	if (AIVStudentCharacter* Caught = Cast<AIVStudentCharacter>(Character); Caught && bSlowTick && OwnOrders.Contains(TEXT("Struggle")) && Caught->GetStatus()->GetState() == EIVStudentState::Carried)
+	{
+		bStruggleRight = !bStruggleRight;
+		Caught->GetStatus()->ServerStruggle(bStruggleRight);
 	}
 	if (!Character || !Character->CanAct())
 	{
@@ -879,18 +1019,51 @@ void UIVSmokeTest::TickOrders(AIVPlayerController& Player)
 		Character->AddMovementInput((Character->GetActorLocation() - Active->GetOwner()->GetActorLocation()).GetSafeNormal2D());
 	}
 	UIVInteractionComponent* Interaction = Character->GetInteraction();
-	Interaction->UpdateHackKey(Has(TEXT("Space")));	// 和真的按住空格走同一条路
+	Interaction->UpdateHoldKey(Has(TEXT("Hold")));	// 和真的按住左键走同一条路
 	if (!bSlowTick)
 	{
 		return;
 	}
 	if (Has(TEXT("Ability0")) && Character->GetAbilities()->GetCooldownRemaining(0) <= 0.f)
 	{
-		Character->GetAbilities()->ServerActivate(0);
+		Character->GetAbilities()->ServerActivate(0, nullptr);
 	}
-	if (Has(TEXT("Ability1")) && Character->GetAbilities()->GetCooldownRemaining(1) <= 0.f)
+	// 按住 F 瞄准一会儿，对准了再放开；和真人走同一条路
+	if (Has(TEXT("AimCast")) && Character->GetAbilities()->GetCooldownRemaining(1) <= 0.f)
 	{
-		Character->GetAbilities()->ServerActivate(1);
+		if (Character->GetAimSlot() == INDEX_NONE && Now - AimTime > 0.5)
+		{
+			AimTime = Now;
+			Character->PressAbility(1);
+		}
+		else if (Now - AimTime > 1.0 && Character->GetAimTarget())
+		{
+			Shot(TEXT("aiming"));
+			UE_LOG(LogIV, Display, TEXT("SMOKE LOCAL aimed cast"));
+			Character->ReleaseAbility(1);
+		}
+	}
+	if (AIVTeacherCharacter* Swinger = Cast<AIVTeacherCharacter>(Character); Swinger && !bTapped && Now - OrdersTime > 0.8)
+	{
+		if (Has(TEXT("TapSwing")))
+		{
+			bTapped = true;
+			Swinger->OnAttackPressed();
+			Swinger->OnAttackReleased();
+		}
+		else if (Has(TEXT("ChargeSwing")))
+		{
+			if (Swinger->GetCharge() >= 1.f)
+			{
+				bTapped = true;
+				Shot(TEXT("charged"));
+				Swinger->OnAttackReleased();
+			}
+			else if (!Swinger->IsCharging())
+			{
+				Swinger->OnAttackPressed();
+			}
+		}
 	}
 	if (AIVTeacherCharacter* OwnTeacher = Cast<AIVTeacherCharacter>(Character); OwnTeacher && Has(TEXT("HitClimber")))
 	{
@@ -903,7 +1076,7 @@ void UIVSmokeTest::TickOrders(AIVPlayerController& Player)
 			}
 		}
 	}
-	if (Has(TEXT("Space")))
+	if (Has(TEXT("Hold")))
 	{
 		return;
 	}

@@ -454,12 +454,12 @@ AIVTeacherCharacter* AIVGameMode::GetTeacher() const
 	return It ? *It : nullptr;
 }
 
-void AIVGameMode::RevealToTeacher(const FVector& Location, float Seconds, EIVRevealReason Reason) const
+void AIVGameMode::RevealToTeacher(const FVector& Location, float Seconds, EIVRevealReason Reason, AIVStudentCharacter* Who) const
 {
 	const AIVTeacherCharacter* Teacher = GetTeacher();
 	if (AIVPlayerController* Controller = Teacher ? Teacher->GetController<AIVPlayerController>() : nullptr)
 	{
-		Controller->ClientRevealLocation(Location, Seconds, Reason);
+		Controller->ClientRevealLocation(Location, Seconds, Reason, Who);
 	}
 }
 

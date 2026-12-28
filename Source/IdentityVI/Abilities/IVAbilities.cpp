@@ -7,6 +7,16 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 
+namespace
+{
+	bool CanSee(const AIVCharacterBase& Character, const AIVStudentCharacter& Student)
+	{
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(IVNoRunningSight), false, &Character);
+		Params.AddIgnoredActor(&Student);
+		return !Character.GetWorld()->LineTraceTestByChannel(Character.GetPawnViewLocation(), Student.GetActorLocation(), ECC_Visibility, Params);
+	}
+}
+
 // ---------------------------------------------------------------- 点名
 
 UIVAbility_RollCall::UIVAbility_RollCall()
@@ -15,7 +25,7 @@ UIVAbility_RollCall::UIVAbility_RollCall()
 	CooldownSeconds = 45.f;
 }
 
-void UIVAbility_RollCall::Activate(AIVCharacterBase& Character) const
+void UIVAbility_RollCall::Activate(AIVCharacterBase& Character, AIVStudentCharacter* Target) const
 {
 	const AIVGameMode* GameMode = Character.GetWorld()->GetAuthGameMode<AIVGameMode>();
 	if (!GameMode)
@@ -23,13 +33,13 @@ void UIVAbility_RollCall::Activate(AIVCharacterBase& Character) const
 		return;
 	}
 	constexpr double MovingSpeedSquared = 50.0 * 50.0;
-	for (const AIVStudentCharacter* Student : TActorRange<AIVStudentCharacter>(Character.GetWorld()))
+	for (AIVStudentCharacter* Student : TActorRange<AIVStudentCharacter>(Character.GetWorld()))
 	{
 		// 蹲着或静止的学生不会被发现
 		if (Student->GetStatus()->IsActive() && !Student->bIsCrouched && Student->GetVelocity().SizeSquared2D() > MovingSpeedSquared
 			&& Student->GetDistanceTo(&Character) <= Radius)
 		{
-			GameMode->RevealToTeacher(Student->GetActorLocation(), RevealSeconds, EIVRevealReason::RollCall);
+			GameMode->RevealToTeacher(Student->GetActorLocation(), RevealSeconds, EIVRevealReason::RollCall, Student);
 		}
 	}
 }
@@ -42,11 +52,9 @@ UIVAbility_NoRunning::UIVAbility_NoRunning()
 	CooldownSeconds = 25.f;
 }
 
-AIVStudentCharacter* UIVAbility_NoRunning::FindTarget(const AIVCharacterBase& Character) const
+AIVStudentCharacter* UIVAbility_NoRunning::FindTarget(const AIVCharacterBase& Character, bool bAiming) const
 {
-	// 只比较水平方向：第三人称镜头通常略微朝下
-	const FVector Aim = FRotator(0.0, Character.GetBaseAimRotation().Yaw, 0.0).Vector();
-	const FVector Eyes = Character.GetPawnViewLocation();
+	const FVector Aim = Character.GetActorForwardVector();
 	double BestDot = FMath::Cos(FMath::DegreesToRadians(HalfAngleDegrees));
 	AIVStudentCharacter* Best = nullptr;
 	for (AIVStudentCharacter* Student : TActorRange<AIVStudentCharacter>(Character.GetWorld()))
@@ -60,9 +68,7 @@ AIVStudentCharacter* UIVAbility_NoRunning::FindTarget(const AIVCharacterBase& Ch
 		{
 			continue;
 		}
-		FCollisionQueryParams Params(SCENE_QUERY_STAT(IVNoRunningSight), false, &Character);
-		Params.AddIgnoredActor(Student);
-		if (!Character.GetWorld()->LineTraceTestByChannel(Eyes, Student->GetActorLocation(), ECC_Visibility, Params))
+		if (CanSee(Character, *Student))
 		{
 			Best = Student;
 			BestDot = Dot;
@@ -71,17 +77,18 @@ AIVStudentCharacter* UIVAbility_NoRunning::FindTarget(const AIVCharacterBase& Ch
 	return Best;
 }
 
-bool UIVAbility_NoRunning::CanActivate(const AIVCharacterBase& Character) const
+bool UIVAbility_NoRunning::IsTargetAllowed(const AIVCharacterBase& Character, const AIVStudentCharacter& Student) const
 {
-	return FindTarget(Character) != nullptr;	// 没瞄到人就不消耗 CD
+	constexpr float ExtraRange = 150.f;
+	constexpr float ExtraDegrees = 12.f;
+	const double Dot = FVector::DotProduct(Character.GetActorForwardVector(), (Student.GetActorLocation() - Character.GetActorLocation()).GetSafeNormal2D());
+	return Student.GetStatus()->IsActive() && Student.GetDistanceTo(&Character) <= Range + ExtraRange
+		&& Dot >= FMath::Cos(FMath::DegreesToRadians(HalfAngleDegrees + ExtraDegrees)) && CanSee(Character, Student);
 }
 
-void UIVAbility_NoRunning::Activate(AIVCharacterBase& Character) const
+void UIVAbility_NoRunning::Activate(AIVCharacterBase& Character, AIVStudentCharacter* Target) const
 {
-	if (AIVStudentCharacter* Student = FindTarget(Character))
-	{
-		Student->ApplySpeedModifier(SpeedMultiplier, Seconds);
-	}
+	Target->ApplySpeedModifier(SpeedMultiplier, Seconds, EIVSpeedReason::Slowed);
 }
 
 // ---------------------------------------------------------------- 专注
@@ -92,7 +99,7 @@ UIVAbility_Focus::UIVAbility_Focus()
 	CooldownSeconds = 60.f;
 }
 
-void UIVAbility_Focus::Activate(AIVCharacterBase& Character) const
+void UIVAbility_Focus::Activate(AIVCharacterBase& Character, AIVStudentCharacter* Target) const
 {
 	CastChecked<AIVStudentCharacter>(&Character)->GetCalibration()->SetFocusCharges(Charges);
 }
@@ -105,9 +112,9 @@ UIVAbility_Sprint::UIVAbility_Sprint()
 	CooldownSeconds = 50.f;
 }
 
-void UIVAbility_Sprint::Activate(AIVCharacterBase& Character) const
+void UIVAbility_Sprint::Activate(AIVCharacterBase& Character, AIVStudentCharacter* Target) const
 {
-	Character.ApplySpeedModifier(SpeedMultiplier, Seconds);
+	Character.ApplySpeedModifier(SpeedMultiplier, Seconds, EIVSpeedReason::Sprint);
 }
 
 // ---------------------------------------------------------------- 掩护
@@ -118,31 +125,36 @@ UIVAbility_Cover::UIVAbility_Cover()
 	CooldownSeconds = 60.f;
 }
 
-AIVStudentCharacter* UIVAbility_Cover::FindTarget(const AIVCharacterBase& Character) const
+AIVStudentCharacter* UIVAbility_Cover::FindTarget(const AIVCharacterBase& Character, bool bAiming) const
 {
+	// 短按选最近的；瞄准时选最靠近镜头方向的
+	const FVector Aim = FRotator(0.0, Character.GetBaseAimRotation().Yaw, 0.0).Vector();
 	AIVStudentCharacter* Best = nullptr;
-	float BestDistance = Radius;
+	double BestScore = TNumericLimits<double>::Max();
 	for (AIVStudentCharacter* Student : TActorRange<AIVStudentCharacter>(Character.GetWorld()))
 	{
-		const float Distance = Student->GetDistanceTo(&Character);
-		if (Student != &Character && Student->GetStatus()->IsActive() && Distance <= BestDistance)
+		const double Distance = Student->GetDistanceTo(&Character);
+		if (Student == &Character || !Student->GetStatus()->IsActive() || Distance > Radius)
+		{
+			continue;
+		}
+		const double Score = bAiming ? -FVector::DotProduct(Aim, (Student->GetActorLocation() - Character.GetActorLocation()).GetSafeNormal2D()) : Distance;
+		if (Score < BestScore)
 		{
 			Best = Student;
-			BestDistance = Distance;
+			BestScore = Score;
 		}
 	}
 	return Best;
 }
 
-bool UIVAbility_Cover::CanActivate(const AIVCharacterBase& Character) const
+bool UIVAbility_Cover::IsTargetAllowed(const AIVCharacterBase& Character, const AIVStudentCharacter& Student) const
 {
-	return FindTarget(Character) != nullptr;
+	constexpr float ExtraRange = 150.f;
+	return &Student != &Character && Student.GetStatus()->IsActive() && Student.GetDistanceTo(&Character) <= Radius + ExtraRange;
 }
 
-void UIVAbility_Cover::Activate(AIVCharacterBase& Character) const
+void UIVAbility_Cover::Activate(AIVCharacterBase& Character, AIVStudentCharacter* Target) const
 {
-	if (AIVStudentCharacter* Student = FindTarget(Character))
-	{
-		Student->ApplySpeedModifier(SpeedMultiplier, Seconds);
-	}
+	Target->ApplySpeedModifier(SpeedMultiplier, Seconds, EIVSpeedReason::Cover);
 }

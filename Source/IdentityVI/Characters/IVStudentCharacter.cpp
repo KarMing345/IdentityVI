@@ -16,6 +16,7 @@
 #include "Data/IVStudentRoleData.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
+#include "GameFramework/SpringArmComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
@@ -164,6 +165,7 @@ void AIVStudentCharacter::HandleStateChanged(EIVStudentState OldState, EIVStuden
 {
 	// 这部分在服务器和所有客户端执行，保证移动预测一致
 	const bool bHeld = NewState == EIVStudentState::Carried || NewState == EIVStudentState::Detained;
+	CameraBoom->bEnableCameraLag = !bHeld;	// 被搬到椅子上是瞬间的，镜头慢慢跟会先贴到脸上
 	const bool bFinal = IV::IsFinalState(NewState);
 	GetCapsuleComponent()->SetCollisionEnabled(bHeld || bFinal ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryAndPhysics);
 	if (bHeld || bFinal)
@@ -193,8 +195,9 @@ FName AIVStudentCharacter::GetMoveName(const TCHAR* Move) const
 	return FName(FString(Prefix) + Move);
 }
 
-void AIVStudentCharacter::PlayAbilityVisuals(uint8 Slot) const
+void AIVStudentCharacter::PlayAbilityVisuals(uint8 Slot, AIVStudentCharacter* Target)
 {
+	Super::PlayAbilityVisuals(Slot, Target);
 	IVFeedback::PlayAction(*this, GetMoveName(TEXT("Ability")));
 }
 
@@ -253,7 +256,7 @@ void AIVStudentCharacter::HandleStateChangedOnServer(EIVStudentState OldState, E
 
 	if (OldState == EIVStudentState::Healthy && NewState == EIVStudentState::Warned)
 	{
-		ApplySpeedModifier(Config.HitBoostMultiplier, Config.HitBoostSeconds);
+		ApplySpeedModifier(Config.HitBoostMultiplier, Config.HitBoostSeconds, EIVSpeedReason::HitBoost);
 	}
 	if (OldState == EIVStudentState::Detained && NewState == EIVStudentState::Warned)
 	{

@@ -4,6 +4,7 @@
 #include "CoreMinimal.h"
 #include "IVAbilityComponent.generated.h"
 
+class AIVStudentCharacter;
 class UIVAbility;
 
 UCLASS(ClassGroup = (IV))
@@ -16,8 +17,8 @@ public:
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
-	/** 由输入调用。 */
-	UFUNCTION(Server, Reliable) void ServerActivate(uint8 Slot);
+	/** 由输入调用。Wanted = 本地瞄准到的学生，可以为空；服务器会重新检查。 */
+	UFUNCTION(Server, Reliable) void ServerActivate(uint8 Slot, AIVStudentCharacter* Wanted);
 
 	UFUNCTION(BlueprintPure, Category = "IV") float GetCooldownRemaining(int32 Slot) const;
 	/** 只有本人和服务器有内容。 */
@@ -27,8 +28,8 @@ public:
 	void SetAbilities(const TArray<TSubclassOf<UIVAbility>>& InAbilities);
 
 private:
-	/** 只播动作；丢了也不影响技能效果。 */
-	UFUNCTION(NetMulticast, Unreliable) void MulticastActivated(uint8 Slot);
+	/** 播动作和特效。 */
+	UFUNCTION(NetMulticast, Reliable) void MulticastActivated(uint8 Slot, AIVStudentCharacter* Target);
 	double GetServerTime() const;
 
 	UPROPERTY(EditDefaultsOnly, Replicated, Category = "IV") TArray<TSubclassOf<UIVAbility>> Abilities;

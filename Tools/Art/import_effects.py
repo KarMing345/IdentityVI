@@ -71,13 +71,13 @@ rim = node(unreal.MaterialExpressionFresnel, exponent=1.6, base_reflect_fraction
 finish(mul(color, 1.4), mul(mul(rim, level), 0.75))
 
 
-def save_mesh(name, material, vertices, colors, triangles):
+def save_mesh(name, material, vertices, colors, triangles, normals=None):
     mesh = unreal.DynamicMesh()
     buffers = unreal.GeometryScriptSimpleMeshBuffers()
     # every triangle has its own corners, so edges stay sharp
     buffers.vertices = [unreal.Vector(*vertices[i]) for t in triangles for i in t]
-    buffers.normals = [unreal.Vector(0, 0, 1) for t in triangles for _ in t]
-    buffers.vertex_colors = [unreal.LinearColor(*colors[i], 1) for t in triangles for i in t]
+    buffers.normals = [unreal.Vector(*normals[i]) if normals else unreal.Vector(0, 0, 1) for t in triangles for i in t]
+    buffers.vertex_colors = [unreal.LinearColor(*(tuple(colors[i]) + (1,))[:4]) for t in triangles for i in t]
     buffers.uv0 = [unreal.Vector2D(0, 0) for t in triangles for _ in t]
     buffers.triangles = [unreal.IntVector(3 * k, 3 * k + 1, 3 * k + 2) for k in range(len(triangles))]
     unreal.GeometryScript_MeshEdits.append_buffers_to_mesh(mesh, buffers, 0)
@@ -93,6 +93,28 @@ def save_mesh(name, material, vertices, colors, triangles):
     made.set_editor_property("static_materials", [unreal.StaticMaterial(material_interface=material, material_slot_name="M0")])
     if not EAL.save_loaded_asset(made):
         raise RuntimeError("ART could not save " + name)
+
+
+# abilities: colour and opacity come from custom primitive data 0-3, the soft edges from the vertex alpha
+def ability_material(name, rim=None, **props):
+    node, link, mul, finish = fresh_material(ART, name, blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT, **props)
+    paint = node(unreal.MaterialExpressionVectorParameter, parameter_name="Paint", default_value=unreal.LinearColor(1, 0.3, 0.03, 1), use_custom_primitive_data=True, primitive_data_index=0)
+    level = node(unreal.MaterialExpressionMultiply)
+    link(paint, level, "A", "A")
+    if rim:
+        link(node(unreal.MaterialExpressionFresnel, exponent=rim[0], base_reflect_fraction=rim[1]), level, "B")
+    else:
+        link(node(unreal.MaterialExpressionVertexColor), level, "B", "A")
+    return finish(mul(paint, 3.0), level)
+
+
+FX = ability_material("M_Fx", two_sided=True)
+FX_THROUGH = ability_material("M_FxThrough", two_sided=True, disable_depth_test=True)
+FX_RIM = ability_material("M_FxRim", rim=(1.8, 0.10), used_with_skeletal_mesh=True)
+
+# roll call: the edge of a student's body, seen through walls
+node, link, mul, finish = fresh_material(ART, "M_FxOutline", blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT, disable_depth_test=True, used_with_skeletal_mesh=True)
+finish(node(unreal.MaterialExpressionConstant3Vector, constant=unreal.LinearColor(4.0, 0.35, 0.22, 1)), node(unreal.MaterialExpressionFresnel, exponent=2.2, base_reflect_fraction=0.12))
 
 
 def star():
@@ -148,8 +170,54 @@ def footprint():
     save_mesh("SM_Footprint", FOOTPRINT, v, c, t)
 
 
+def grid(name, rows, material=None, normals=None):
+    """Rows of (x, y, z, opacity) with the same length become a surface."""
+    v, n = [p for row in rows for p in row], len(rows[0])
+    t = []
+    for r in range(len(rows) - 1):
+        for k in range(n - 1):
+            a, b = r * n + k, (r + 1) * n + k
+            t += [(a, a + 1, b + 1), (a, b + 1, b)]
+    save_mesh(name, material or FX, [p[:3] for p in v], [(1, 1, 1, p[3]) for p in v], t, normals)
+
+
+def polar(radius, degrees, z, alpha):
+    a = math.radians(degrees)
+    return (radius * math.cos(a), radius * math.sin(a), z, alpha)
+
+
+def ability_shapes():
+    """Unit shapes: 100 cm radius, scaled by the game."""
+    turn = [360 * k / 72 for k in range(73)]
+    grid("SM_FxRing", [[polar(r, d, 0, a) for d in turn] for r, a in ((62, 0.0), (86, 0.35), (93, 1.0), (97, 1.0), (100, 0.0))])
+    # half angle of "No running!"
+    fan = [-15, -14.3, -10, -5, 0, 5, 10, 14.3, 15]
+    grid("SM_FxFan", [[polar(r, d, 0, 1.0 if edge or abs(d) == 15 else 0.38) for d in fan] for r, edge in ((5, False), (40, False), (97.5, False), (98, True), (100, True))])
+    arc = [-15 + 30 * k / 16 for k in range(17)]
+    grid("SM_FxArc", [[polar(r, d, z, a * math.cos(math.radians(d * 5.8))) for d in arc] for r, z, a in ((98, -11, 0.0), (100, -5, 1.0), (100, 5, 1.0), (98, 11, 0.0))])
+
+    def ball(name, material):
+        rows = [[(100 * math.cos(b) * math.cos(a), 100 * math.cos(b) * math.sin(a), 100 * math.sin(b), 1.0) for a in (2 * math.pi * k / 24 for k in range(25))] for b in (math.pi * (0.5 - r / 12) for r in range(13))]     # from the top down, so the outside is the front
+        grid(name, rows, material, [tuple(c / 100 for c in p[:3]) for row in rows for p in row])
+    ball("SM_FxOrb", FX)
+    ball("SM_FxBubble", FX_RIM)
+    v, c, t = [], [], []
+    for flat in (True, False):
+        for x, w, a in ((-50, 0.4, 0.0), (0, 2.6, 1.0), (50, 0.6, 0.0)):
+            v += [(x, w, 0), (x, -w, 0)] if flat else [(x, 0, w), (x, 0, -w)]
+            c += [(1, 1, 1, a)] * 2
+        base = len(v) - 6
+        for k in (0, 2):
+            t += [(base + k, base + k + 1, base + k + 3), (base + k, base + k + 3, base + k + 2)]
+    save_mesh("SM_FxStreak", FX, v, c, t)
+    save_mesh("SM_FxChevron", FX, [(14, 0, 0), (0, 0, 0), (-10, 22, 0), (-24, 22, 0), (-10, -22, 0), (-24, -22, 0)], [(1, 1, 1, 1)] * 2 + [(1, 1, 1, 0.5)] * 4,
+              [(0, 2, 3), (0, 3, 1), (0, 1, 5), (0, 5, 4)])
+    grid("SM_FxPillar", [[polar(100, d, z, a) for d in turn[::3]] for z, a in ((0, 0.30), (120, 0.16), (320, 0.0))], FX_THROUGH)
+
+
 star()
 ring()
 footprint()
+ability_shapes()
 unreal.log("ART effects")
 unreal.log("EFFECTS DONE")

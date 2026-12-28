@@ -65,6 +65,30 @@ enum class EIVRevealReason : uint8
 	RollCall
 };
 
+/** 互动用哪个按键。 */
+UENUM()
+enum class EIVInteractKey : uint8
+{
+	Any,
+	Use,	// E
+	Hold,	// 按住鼠标左键：破解、开门。松手或移动就断
+	Jump	// 空格：学生翻越、推架子
+};
+
+/** 为什么移速变了。动作和特效都看它。 */
+UENUM()
+enum class EIVSpeedReason : uint8
+{
+	Held,		// 开局等待、打中人以后的硬直
+	Recover,	// 挥空：走得慢，也不能做别的
+	Dizzy,		// 被架子砸晕
+	Stagger,	// 学生挣脱
+	HitBoost,	// 学生被打中后的加速
+	Slowed,		// 被"不准跑"点中
+	Sprint,
+	Cover
+};
+
 UENUM()
 enum class EIVCalibrationResult : uint8
 {

@@ -95,6 +95,13 @@ private:
 	double OrdersTime = 0.0;
 	bool bCameBack = false;
 	bool bHitMidway = false;
+	bool bStruggleRight = false;
+	bool bWatchedTeacher = false;
+	bool bPrintsLogged = false;
+	bool bSeatedShot = false;
+	int32 LimpShots = 0;
+	double SeatedTime = 0.0;
+	double AimTime = 0.0;
 	FString OwnOrders;
 	TSet<uint8> LoggedReasons;
 

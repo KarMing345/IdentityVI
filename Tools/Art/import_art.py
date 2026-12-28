@@ -9,10 +9,11 @@ import sys
 
 import unreal
 
-sys.path.insert(0, "D:/UE/IdentityVI/Tools/Art")
+PROJECT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))).replace("\\", "/")
+sys.path.insert(0, PROJECT + "/Tools/Art")
 import chibi
 
-SRC = "D:/UE/IdentityVI/Saved/ArtSource"
+SRC = PROJECT + "/Saved/ArtSource"
 ART = "/Game/IVI/Art"
 EAL = unreal.EditorAssetLibrary
 TOOLS = unreal.AssetToolsHelpers.get_asset_tools()

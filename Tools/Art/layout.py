@@ -5,6 +5,7 @@ WIDTH, DEPTH = 6000, 4500
 WALL_HEIGHT = 400       # collision; keeps the camera inside
 VISUAL_HEIGHT = 430     # what the player sees
 DOOR_HEIGHT = 300
+INNER_DOOR_HALF, EXIT_HALF = 110, 150     # half the width of a doorway between rooms, and of an exit
 STARTS = (("Teacher", 3000, 1900), ("Student", 300, 3100), ("Student", 5600, 4200), ("Student", 5700, 300))
 # (centre x, centre y, size x, size y): zones A-G of the design document
 ZONES = [(1000, 3600, 1960, 1760), (3000, 3600, 1960, 1760), (5000, 3600, 1960, 1760),
@@ -52,9 +53,9 @@ def wall_segments():
     """Collision boxes (centre x, centre y, size x, size y, is lintel)."""
     out = []
     for run in wall_runs():
-        fixed, start, end, gaps, vertical, _ = run
+        fixed, start, end, gaps, vertical, side = run
         cursor = start
-        for gap, half in sorted([(g, 150) for g in gaps] + [(v, VAULT_HALF) for v in vaults_on(run)]) + [(None, 0)]:
+        for gap, half in sorted([(g, EXIT_HALF if side else INNER_DOOR_HALF) for g in gaps] + [(v, VAULT_HALF) for v in vaults_on(run)]) + [(None, 0)]:
             stop = end if gap is None else gap - half
             if stop > cursor:
                 mid, length = (cursor + stop) / 2, stop - cursor

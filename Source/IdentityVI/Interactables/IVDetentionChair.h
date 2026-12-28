@@ -14,6 +14,9 @@ class IDENTITYVI_API AIVDetentionChair : public AIVInteractable
 	GENERATED_BODY()
 
 public:
+	/** 老师就在旁边，留堂时间走得很慢。所有客户端都能算。 */
+	bool IsTeacherNear() const;
+
 	AIVDetentionChair();
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
@@ -32,7 +35,6 @@ private:
 	void Seat(AIVStudentCharacter& Student);
 	void Vacate();
 	void TickDetention();
-	bool IsCampedByTeacher() const;
 
 	static constexpr float TickInterval = 0.1f;
 

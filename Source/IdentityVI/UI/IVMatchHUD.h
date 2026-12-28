@@ -60,6 +60,18 @@ private:
 	void DrawAbilities(const AIVCharacterBase& Character);
 	void DrawInteraction(const AIVCharacterBase& Character, const AIVPlayerState& Own);
 	void DrawCalibration(const AIVStudentCharacter& Student);
+	/** 右上角：连线延迟和菜单键。 */
+	void DrawPing();
+	/** 被抱着：左右轮流点 A / D 挣脱。坐在椅子上：老师在旁边时提示时间变慢。 */
+	void DrawCaught(const AIVStudentCharacter& Student);
+	/** 准星上的蓄力圈。 */
+	void DrawCharge(const AIVTeacherCharacter& Teacher);
+	/** 按住技能时的瞄准提示。 */
+	void DrawAim(const AIVCharacterBase& Character);
+	/** "不准跑"：手掌印飞向学生，留在头上；中招的人看得到还要慢多久。 */
+	void DrawSlowed(const AIVStudentCharacter* Own);
+	/** 镜头和这个点之间没有墙，画出来不会泄露位置。 */
+	bool IsInSight(const FVector& Location, const AActor* Ignored) const;
 	void DrawIntro(const AIVPlayerState& Own);
 	void DrawSpectating(const AIVPlayerState& Own);
 	void DrawTeacherMarkers();
@@ -92,6 +104,7 @@ private:
 	void Sweep(const TCHAR* Name, float CenterX, float CenterY, float Radius, float Ratio, const FLinearColor& Color);
 	void Bar(float X, float Y, float Width, float Height, float Ratio, const FLinearColor& Color);
 	/** 键盘按键，返回宽度。 */
+	float KeyWidth(const FString& Text, float Size) const;
 	float Key(const FString& Text, float X, float CenterY, float Size, bool bDown = false);
 	void Portrait(const AIVPlayerState& State, float CenterX, float CenterY, float Radius, const FLinearColor& Edge, float Brightness = 1.f);
 	/** bClamp：不在画面里时贴在边缘并指出方向。bPulse：扩散的圆圈。 */

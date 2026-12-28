@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Core/IVTypes.h"
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
 #include "IVCharacterBase.generated.h"
@@ -7,7 +8,10 @@
 class UCameraComponent;
 class UInputAction;
 class UInputMappingContext;
+class AIVStudentCharacter;
+class UIVAbility;
 class UIVAbilityComponent;
+class UIVEffectsComponent;
 class UIVInteractionComponent;
 class USpringArmComponent;
 struct FInputActionValue;
@@ -39,8 +43,9 @@ struct FIVSpeedModifier
 
 	UPROPERTY() float Multiplier = 1.f;
 	UPROPERTY() double EndServerTime = 0.0;
-	/** 只影响动作：被砸晕，而不是攻击硬直或开局等待。 */
-	UPROPERTY() bool bDizzy = false;
+	/** 一共多久，给进度条用。 */
+	UPROPERTY() float Seconds = 0.f;
+	UPROPERTY() EIVSpeedReason Reason = EIVSpeedReason::Held;
 };
 
 UCLASS(Abstract)
@@ -60,14 +65,18 @@ public:
 	/** 现在能否交互、攻击、放技能。倍率为 0（硬直 / 眩晕）时不能。 */
 	virtual bool CanAct() const;
 	/** 被书车砸晕；所有客户端都知道。 */
-	bool IsDizzy() const { return IsSpeedModifierActive() && SpeedModifier.bDizzy; }
+	bool IsDizzy() const { return HasSpeedReason(EIVSpeedReason::Dizzy); }
 	/** 被定住但没有晕：攻击后的硬直、开局等待。 */
-	bool IsHeldStill() const { return IsSpeedModifierActive() && SpeedModifier.Multiplier <= 0.f && !SpeedModifier.bDizzy; }
-	/** 技能放出时的动作，在每个客户端播放。 */
-	virtual void PlayAbilityVisuals(uint8 Slot) const {}
+	bool IsHeldStill() const { return HasSpeedReason(EIVSpeedReason::Held); }
+	/** 移速现在正因为这个原因改变；所有客户端都知道。 */
+	bool HasSpeedReason(EIVSpeedReason Reason) const { return IsSpeedModifierActive() && SpeedModifier.Reason == Reason; }
+	/** 还剩多少，1 → 0。 */
+	float GetSpeedReasonRatio() const;
+	/** 技能放出时的动作和特效，在每个客户端播放。 */
+	virtual void PlayAbilityVisuals(uint8 Slot, AIVStudentCharacter* Target);
 
 	/** 仅服务器。倍率 0 = 定身。 */
-	void ApplySpeedModifier(float Multiplier, float Seconds, bool bDizzy = false);
+	void ApplySpeedModifier(float Multiplier, float Seconds, EIVSpeedReason Reason = EIVSpeedReason::Held);
 	/**
 	 * 仅服务器：爬过障碍物。Edge = 这一侧贴着障碍物的位置，Far = 另一侧落地的位置，Height = 身体要抬多高。
 	 * 胶囊体真的沿着路线移动，所以爬到一半时打得到人。
@@ -80,6 +89,19 @@ public:
 	/** 正在翻或推的东西；它不能替这个人挡住攻击。 */
 	AActor* GetManeuverObstacle() const { return IsManeuvering() ? Maneuver.Obstacle.Get() : nullptr; }
 
+	// ---- 本地输入 ----
+	/** 互动键按下；旁边还没有目标时，稍早按也算数。 */
+	void PressInteract(EIVInteractKey Key);
+	/** 技能键。需要目标的技能：按住 = 瞄准，放开才放出；短按就是马上放。 */
+	void PressAbility(uint8 Slot);
+	void ReleaseAbility(uint8 Slot);
+	virtual void CancelAim();
+	/** 正在按住瞄准的技能；没有则为 INDEX_NONE。 */
+	int32 GetAimSlot() const;
+	/** 现在放开会选中的学生。 */
+	AIVStudentCharacter* GetAimTarget() const;
+
+	UIVEffectsComponent* GetEffects() const { return Effects; }
 	UIVInteractionComponent* GetInteraction() const { return Interaction; }
 	UIVAbilityComponent* GetAbilities() const { return Abilities; }
 
@@ -91,6 +113,7 @@ protected:
 	void RecalculateSpeed();
 
 	virtual void OnAttackPressed() {}
+	virtual void OnAttackReleased() {}
 	/** 被抱走、逃脱等情况：不再沿路线移动。 */
 	void CancelManeuver();
 	double GetServerTime() const;
@@ -99,6 +122,7 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IV") TObjectPtr<UCameraComponent> FollowCamera;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IV") TObjectPtr<UIVInteractionComponent> Interaction;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "IV") TObjectPtr<UIVAbilityComponent> Abilities;
+	UPROPERTY(VisibleAnywhere, Category = "IV") TObjectPtr<UIVEffectsComponent> Effects;
 
 	UPROPERTY(EditDefaultsOnly, Category = "IV|Input") TArray<TObjectPtr<UInputMappingContext>> InputMappings;
 	UPROPERTY(EditDefaultsOnly, Category = "IV|Input") TObjectPtr<UInputAction> MoveAction;
@@ -120,13 +144,23 @@ private:
 	void Look(const FInputActionValue& Value);
 	void CrouchPressed();
 	void CrouchReleased();
-	void InteractPressed();
+	void InteractPressed() { PressInteract(EIVInteractKey::Use); }
 	void InteractReleased();
-	void AttackPressed();
-	void AbilityPressed(uint8 Slot);
+	void AttackPressed() { OnAttackPressed(); }
+	void AttackReleased() { OnAttackReleased(); }
+	const UIVAbility* GetAbility(int32 Slot) const;
+	void TickAim();
+	/** 瞄准时模型跟着镜头转；服务器和本人都要设，移动预测才一致。 */
+	void SetTurnToAim(bool bTurn);
+	UFUNCTION(Server, Reliable) void ServerSetTurnToAim(bool bTurn);
 
-	/** 按下 E 时旁边还没有目标：在这之前碰到柜台或书车仍然算数。 */
+	int32 HeldAbility = INDEX_NONE;
+	double AbilityPressTime = 0.0;
+	bool bTurnToAim = false;
+
+	/** 按下互动键时旁边还没有目标：在这之前碰到柜台或书车仍然算数。 */
 	double EarlyPressUntil = 0.0;
+	EIVInteractKey EarlyPressKey = EIVInteractKey::Use;
 
 	UPROPERTY(ReplicatedUsing = OnRep_SpeedModifier) FIVSpeedModifier SpeedModifier;
 	FTimerHandle SpeedModifierTimer;

@@ -26,6 +26,11 @@ public:
 	/** 留堂进度 0–1。 */
 	UFUNCTION(BlueprintPure, Category = "IV") float GetDetentionProgress() const { return ReplicatedDetention / 255.f; }
 
+	/** 挣脱进度 0–1，只在被抱着时有意义。 */
+	float GetStruggle() const { return ReplicatedStruggle / 255.f; }
+	/** 本人按 A（false）或 D（true）；要左右轮流按才算。 */
+	UFUNCTION(Server, Reliable) void ServerStruggle(bool bRight);
+
 	/** 纯函数，方便单独测试。 */
 	static bool IsTransitionAllowed(EIVStudentState From, EIVStudentState To);
 
@@ -42,14 +47,22 @@ public:
 private:
 	UFUNCTION() void OnRep_State(EIVStudentState OldState);
 	void HandleTimeout();
+	void TickStruggle();
+	void AddStruggle(float Amount);
 	void SetDetentionSeconds(float Seconds);
 
 	UPROPERTY(ReplicatedUsing = OnRep_State) EIVStudentState State = EIVStudentState::Healthy;
 	UPROPERTY(Replicated) uint8 ReplicatedDetention = 0;
 
+	UPROPERTY(Replicated) uint8 ReplicatedStruggle = 0;
+	float Struggle = 0.f;
+	bool bLastRight = false;
+	bool bHasTapped = false;
+	double LastTapTime = 0.0;
+
 	float DetainedSeconds = 0.f;
 	int32 DetentionCount = 0;
 	double InvulnerableUntil = 0.0;
-	/** 倒地淘汰与押送挣脱共用：两个状态互斥。 */
+	/** 倒地淘汰的倒数与挣脱的进度共用：两个状态互斥。 */
 	FTimerHandle StateTimer;
 };

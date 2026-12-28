@@ -8,7 +8,7 @@ import numpy as np
 from mathutils import Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DEST = "D:/UE/IdentityVI/Saved/ArtSource/UI"
+DEST = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))).replace("\\", "/") + "/Saved/ArtSource/UI"
 os.makedirs(DEST, exist_ok=True)
 sys.argv = ["blender", "--", DEST + "/_unused.png", "1"]     # preview.py reads these; no names = only the scene set-up
 source = open(os.path.join(HERE, "preview.py"), encoding="utf-8").read().split("import numpy as np")[0]

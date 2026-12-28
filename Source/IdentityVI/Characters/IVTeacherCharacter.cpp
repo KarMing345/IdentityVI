@@ -5,6 +5,7 @@
 #include "Components/IVAbilityComponent.h"
 #include "Components/IVInteractionComponent.h"
 #include "Components/IVStudentStatusComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/IVFeedback.h"
@@ -12,6 +13,7 @@
 #include "Core/IVPlayerState.h"
 #include "Data/IVMatchConfig.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
 
@@ -29,6 +31,16 @@ AIVTeacherCharacter::AIVTeacherCharacter()
 	};
 	StunRing = MakeEffect(TEXT("StunRing"));
 	StunStars = { MakeEffect(TEXT("StunStar0")), MakeEffect(TEXT("StunStar1")), MakeEffect(TEXT("StunStar2")) };
+
+	RedLight = CreateDefaultSubobject<USpotLightComponent>(TEXT("RedLight"));
+	RedLight->SetupAttachment(RootComponent);
+	RedLight->SetRelativeLocationAndRotation(FVector(45.0, 0.0, 70.0), FRotator(-24.0, 0.0, 0.0));
+	RedLight->SetLightColor(FLinearColor(1.f, 0.02f, 0.01f));
+	RedLight->SetIntensityUnits(ELightUnits::Candelas);
+	RedLight->SetIntensity(60.f);
+	RedLight->SetAttenuationRadius(650.f);
+	RedLight->SetInnerConeAngle(16.f);
+	RedLight->SetOuterConeAngle(34.f);
 
 	// 模型和握持角度在 BP_Teacher 里设置
 	RecordBook = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("RecordBook"));
@@ -53,6 +65,8 @@ void AIVTeacherCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	TickStunStars(DeltaSeconds);
+	TickCharge();
+	RedLight->SetVisibility(!IsDizzy());	// 晕着的时候看不见人
 }
 
 void AIVTeacherCharacter::TickStunStars(float DeltaSeconds)
@@ -100,8 +114,9 @@ void AIVTeacherCharacter::PlayAttackVisuals()
 	IVFeedback::PlayAt(*this, TEXT("Swing"), 1500.f);
 }
 
-void AIVTeacherCharacter::PlayAbilityVisuals(uint8 Slot) const
+void AIVTeacherCharacter::PlayAbilityVisuals(uint8 Slot, AIVStudentCharacter* Target)
 {
+	Super::PlayAbilityVisuals(Slot, Target);
 	IVFeedback::PlayAction(*this, Slot == 0 ? TEXT("RollCall") : TEXT("NoRunning"));
 }
 
@@ -109,6 +124,7 @@ void AIVTeacherCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AIVTeacherCharacter, CarriedStudent);
+	DOREPLIFETIME_CONDITION(AIVTeacherCharacter, bCharging, COND_SkipOwner);
 }
 
 void AIVTeacherCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -146,7 +162,87 @@ bool AIVTeacherCharacter::CanAttack() const
 	return CanAct() && !CarriedStudent;
 }
 
-void AIVTeacherCharacter::RequestAttack()
+// ---------------------------------------------------------------- 蓄力
+
+namespace
+{
+	constexpr double AttackTapSeconds = 0.2;	// 比这更短就是点一下
+}
+
+void AIVTeacherCharacter::OnAttackPressed()
+{
+	if (HoldTime < 0.0 && CanAttack() && GetAimSlot() == INDEX_NONE)
+	{
+		HoldTime = GetWorld()->GetTimeSeconds();
+	}
+}
+
+void AIVTeacherCharacter::OnAttackReleased()
+{
+	if (HoldTime >= 0.0)
+	{
+		const bool bCharged = GetCharge() >= 1.f;
+		HoldTime = -1.0;
+		RequestAttack(bCharged);
+		SetCharging(false);
+	}
+}
+
+void AIVTeacherCharacter::CancelAim()
+{
+	Super::CancelAim();
+	HoldTime = -1.0;
+	SetCharging(false);
+}
+
+float AIVTeacherCharacter::GetCharge() const
+{
+	const double Held = HoldTime >= 0.0 ? GetWorld()->GetTimeSeconds() - HoldTime : 0.0;
+	return Held > AttackTapSeconds ? FMath::Min(static_cast<float>(Held) / UIVMatchConfig::Get(this).ChargeSeconds, 1.f) : 0.f;
+}
+
+void AIVTeacherCharacter::TickCharge()
+{
+	if (HoldTime < 0.0)
+	{
+		return;
+	}
+	const UIVMatchConfig& Config = UIVMatchConfig::Get(this);
+	if (!CanAttack())
+	{
+		HoldTime = -1.0;
+		SetCharging(false);
+	}
+	else if (GetWorld()->GetTimeSeconds() - HoldTime > Config.ChargeSeconds + Config.ChargeHoldSeconds)
+	{
+		OnAttackReleased();	// 不能一直举着等
+	}
+	else
+	{
+		SetCharging(GetCharge() > 0.f);
+	}
+}
+
+void AIVTeacherCharacter::SetCharging(bool bInCharging)
+{
+	if (bCharging == bInCharging)
+	{
+		return;
+	}
+	bCharging = bInCharging;
+	ChargeStartTime = GetWorld()->GetTimeSeconds();
+	if (!HasAuthority())
+	{
+		ServerSetCharging(bInCharging);
+	}
+}
+
+void AIVTeacherCharacter::ServerSetCharging_Implementation(bool bInCharging)
+{
+	SetCharging(bInCharging && CanAttack());
+}
+
+void AIVTeacherCharacter::RequestAttack(bool bCharged)
 {
 	if (CanAttack())
 	{
@@ -154,16 +250,20 @@ void AIVTeacherCharacter::RequestAttack()
 		{
 			PlayAttackVisuals();	// 本地立刻播动作，不等服务器
 		}
-		ServerAttack();
+		ServerAttack(bCharged);
 	}
 }
 
-void AIVTeacherCharacter::ServerAttack_Implementation()
+void AIVTeacherCharacter::ServerAttack_Implementation(bool bCharged)
 {
 	if (!CanAttack())
 	{
 		return;
 	}
+	// 服务器自己量蓄了多久；开始得晚了一点是网络延迟
+	constexpr double NetworkGrace = 0.3;
+	bChargedSwing = bCharged && bCharging && GetWorld()->GetTimeSeconds() - ChargeStartTime >= UIVMatchConfig::Get(this).ChargeSeconds - AttackTapSeconds - NetworkGrace;
+	bCharging = false;
 	bAttacking = true;
 	Interaction->StopInteraction();
 	MulticastAttackStarted();
@@ -191,7 +291,7 @@ void AIVTeacherCharacter::ResolveAttack()
 {
 	bAttacking = false;
 	const UIVMatchConfig& Config = UIVMatchConfig::Get(this);
-	AIVStudentCharacter* Victim = FindAttackVictim();
+	AIVStudentCharacter* Victim = FindAttackVictim(bChargedSwing ? Config.ChargedAttackRange : Config.AttackRange);
 	const bool bHit = Victim && Victim->GetStatus()->ApplyHit();
 	if (bHit)
 	{
@@ -201,14 +301,21 @@ void AIVTeacherCharacter::ResolveAttack()
 		}
 		MulticastAttackLanded(Victim);
 	}
-	ApplySpeedModifier(0.f, bHit ? Config.AttackHitRecovery : Config.AttackMissRecovery);
+	if (bHit)
+	{
+		ApplySpeedModifier(0.f, Config.AttackHitRecovery);
+	}
+	else
+	{
+		ApplySpeedModifier(Config.AttackMissSpeed, bChargedSwing ? Config.ChargedMissRecovery : Config.AttackMissRecovery, EIVSpeedReason::Recover);
+	}
 }
 
-AIVStudentCharacter* AIVTeacherCharacter::FindAttackVictim() const
+AIVStudentCharacter* AIVTeacherCharacter::FindAttackVictim(float Range) const
 {
 	const UIVMatchConfig& Config = UIVMatchConfig::Get(this);
 	const FVector Start = GetActorLocation();
-	const FVector End = Start + GetActorForwardVector() * (Config.AttackRange - Config.AttackRadius);
+	const FVector End = Start + GetActorForwardVector() * (Range - Config.AttackRadius);
 
 	TArray<FHitResult> Hits;
 	const FCollisionQueryParams Params(SCENE_QUERY_STAT(IVTeacherAttack), false, this);
@@ -233,6 +340,24 @@ AIVStudentCharacter* AIVTeacherCharacter::FindAttackVictim() const
 	return nullptr;
 }
 
+namespace
+{
+	/** 被抱着的学生改看老师的镜头，放手后换回自己的。由服务器切换，客户端才会收到老师的镜头方向。 */
+	void SetStudentView(const AIVStudentCharacter& Student, AActor& Target, const FRotator* Facing = nullptr)
+	{
+		APlayerController* Player = Student.GetController<APlayerController>();
+		if (!Player)
+		{
+			return;
+		}
+		if (Facing)
+		{
+			Player->ClientSetRotation(FRotator(-10.0, Facing->Yaw, 0.0));	// 画面方向接着老师的，不会突然转头
+		}
+		Player->SetViewTarget(&Target);
+	}
+}
+
 void AIVTeacherCharacter::PickUp(AIVStudentCharacter& Student)
 {
 	if (CarriedStudent || !Student.GetStatus()->TrySetState(EIVStudentState::Carried))
@@ -251,6 +376,7 @@ void AIVTeacherCharacter::PickUp(AIVStudentCharacter& Student)
 	const FVector Shoulder = GetActorRightVector() * 34.0 + FVector(0.0, 0.0, 6.0);
 	const FTransform Socket = GetMesh()->GetSocketTransform(CarrySocket);
 	Student.GetRootComponent()->SetRelativeLocationAndRotation(Socket.InverseTransformVector(Shoulder), Socket.InverseTransformRotation(GetActorQuat()));
+	SetStudentView(Student, *this);
 	OnRep_CarriedStudent();
 }
 
@@ -265,6 +391,8 @@ AIVStudentCharacter* AIVTeacherCharacter::ReleaseCarried()
 		// 放在老师面前并扶正，避免卡进老师的碰撞体
 		const FVector Drop = GetActorLocation() + GetActorForwardVector() * 100.0;
 		Student->TeleportTo(Drop, FRotator(0.0, GetActorRotation().Yaw, 0.0));
+		const FRotator Facing = GetViewRotation();
+		SetStudentView(*Student, *Student, &Facing);
 	}
 	OnRep_CarriedStudent();
 	return Student;
@@ -276,6 +404,11 @@ void AIVTeacherCharacter::HandleCarriedStateChanged(EIVStudentState OldState, EI
 	if (NewState != EIVStudentState::Carried)
 	{
 		ReleaseCarried();
+		if (NewState == EIVStudentState::Warned)
+		{
+			Interaction->StopInteraction();
+			ApplySpeedModifier(0.f, UIVMatchConfig::Get(this).StruggleStaggerSeconds, EIVSpeedReason::Stagger);
+		}
 	}
 }
 
@@ -287,8 +420,9 @@ void AIVTeacherCharacter::Stun(float Seconds)
 	}
 	GetWorldTimerManager().ClearTimer(AttackTimer);
 	bAttacking = false;
+	bCharging = false;
 	Interaction->StopInteraction();
-	ApplySpeedModifier(0.f, Seconds, true);
+	ApplySpeedModifier(0.f, Seconds, EIVSpeedReason::Dizzy);
 }
 
 void AIVTeacherCharacter::OnRep_CarriedStudent()

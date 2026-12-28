@@ -34,6 +34,7 @@ public:
 
 	virtual bool CanInteract(const AIVCharacterBase& Character) const override;
 	virtual float GetInteractSeconds(const AIVCharacterBase& Character) const override;
+	virtual EIVInteractKey GetKey(const AIVCharacterBase& Character) const override;
 	virtual bool IsTapInteraction() const override { return true; }
 	virtual void OnInteractCompleted(const TArray<AIVCharacterBase*>& Participants) override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -44,7 +45,7 @@ private:
 	void Land();
 
 	/** 倒下后模型的位置（横挡通道）；站立位置就是模型的初始位置。 */
-	UPROPERTY(EditAnywhere, Category = "IV") FTransform DroppedMeshTransform = FTransform(FRotator::ZeroRotator, FVector(0.0, 0.0, 50.0), FVector(0.6, 3.0, 1.0));
+	UPROPERTY(EditAnywhere, Category = "IV") FTransform DroppedMeshTransform = FTransform(FRotator::ZeroRotator, FVector(0.0, 0.0, 50.0), FVector(0.6, 2.2, 1.0));
 
 	/** 倒下时，在这个范围内的老师会被眩晕。 */
 	UPROPERTY(VisibleAnywhere, Category = "IV") TObjectPtr<UBoxComponent> StunZone;
@@ -65,6 +66,7 @@ public:
 
 	virtual bool CanInteract(const AIVCharacterBase& Character) const override;
 	virtual float GetInteractSeconds(const AIVCharacterBase& Character) const override;
+	virtual EIVInteractKey GetKey(const AIVCharacterBase& Character) const override;
 	virtual void OnInteractCompleted(const TArray<AIVCharacterBase*>& Participants) override;
 
 private:

@@ -29,7 +29,7 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void PossessedBy(AController* NewController) override;
 	virtual bool CanAct() const override;
-	virtual void PlayAbilityVisuals(uint8 Slot) const override;
+	virtual void PlayAbilityVisuals(uint8 Slot, AIVStudentCharacter* Target) override;
 	/** 有职业版本的动作名，例如 Run → Athlete_Run。 */
 	FName GetMoveName(const TCHAR* Move) const;
 

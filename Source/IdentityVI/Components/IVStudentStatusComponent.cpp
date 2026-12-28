@@ -5,6 +5,11 @@
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
 
+namespace
+{
+	constexpr float StruggleTick = 0.1f;
+}
+
 UIVStudentStatusComponent::UIVStudentStatusComponent()
 {
 	SetIsReplicatedByDefault(true);
@@ -15,6 +20,7 @@ void UIVStudentStatusComponent::GetLifetimeReplicatedProps(TArray<FLifetimePrope
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(UIVStudentStatusComponent, State);
 	DOREPLIFETIME(UIVStudentStatusComponent, ReplicatedDetention);
+	DOREPLIFETIME(UIVStudentStatusComponent, ReplicatedStruggle);
 }
 
 bool UIVStudentStatusComponent::IsTransitionAllowed(EIVStudentState From, EIVStudentState To)
@@ -59,7 +65,10 @@ bool UIVStudentStatusComponent::TrySetState(EIVStudentState NewState)
 	}
 	else if (NewState == EIVStudentState::Carried)
 	{
-		Timers.SetTimer(StateTimer, this, &UIVStudentStatusComponent::HandleTimeout, Config.StruggleSeconds, false);
+		Timers.SetTimer(StateTimer, this, &UIVStudentStatusComponent::TickStruggle, StruggleTick, true);
+		Struggle = 0.f;
+		ReplicatedStruggle = 0;
+		bHasTapped = false;
 	}
 
 	OnRep_State(OldState);
@@ -68,8 +77,36 @@ bool UIVStudentStatusComponent::TrySetState(EIVStudentState NewState)
 
 void UIVStudentStatusComponent::HandleTimeout()
 {
-	// 倒地太久 → 淘汰；押送太久 → 挣脱
-	TrySetState(State == EIVStudentState::Carried ? EIVStudentState::Warned : EIVStudentState::Eliminated);
+	TrySetState(EIVStudentState::Eliminated);	// 倒地太久
+}
+
+void UIVStudentStatusComponent::TickStruggle()
+{
+	AddStruggle(StruggleTick / UIVMatchConfig::Get(this).StruggleSeconds);
+}
+
+void UIVStudentStatusComponent::ServerStruggle_Implementation(bool bRight)
+{
+	constexpr double MinTapSeconds = 0.06;	// 手按不了这么快，是连点程序
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (State != EIVStudentState::Carried || (bHasTapped && bRight == bLastRight) || Now - LastTapTime < MinTapSeconds)
+	{
+		return;
+	}
+	bHasTapped = true;
+	bLastRight = bRight;
+	LastTapTime = Now;
+	AddStruggle(UIVMatchConfig::Get(this).StruggleTapGain);
+}
+
+void UIVStudentStatusComponent::AddStruggle(float Amount)
+{
+	Struggle = FMath::Min(Struggle + Amount, 1.f);
+	ReplicatedStruggle = static_cast<uint8>(FMath::RoundToInt(Struggle * 255.f));
+	if (Struggle >= 1.f)
+	{
+		TrySetState(EIVStudentState::Warned);
+	}
 }
 
 bool UIVStudentStatusComponent::ApplyHit()
