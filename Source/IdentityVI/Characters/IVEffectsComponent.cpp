@@ -17,6 +17,7 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInterface.h"
+#include "Sound/SoundBase.h"
 #include "UI/IVUIKit.h"
 
 const FName UIVEffectsComponent::MeshTag = TEXT("IVEffect");
@@ -40,6 +41,23 @@ namespace
 
 	float EaseOut(float Alpha) { return 1.f - FMath::Square(1.f - Alpha); }
 
+	FVector TeacherMouth(const AIVCharacterBase& Teacher)
+	{
+		return Teacher.GetMesh()->GetBoneLocation(TEXT("head")) + FVector::UpVector * 12.0
+			+ Teacher.GetActorForwardVector() * 29.0;
+	}
+
+	FQuat ViewRotation(const UWorld* World)
+	{
+		FVector Location;
+		FRotator Rotation = FRotator::ZeroRotator;
+		if (const APlayerController* Viewer = World->GetFirstPlayerController())
+		{
+			Viewer->GetPlayerViewPoint(Location, Rotation);
+		}
+		return Rotation.Quaternion();
+	}
+
 	UMaterialInterface* LoadFx(const TCHAR* Name)
 	{
 		return LoadObject<UMaterialInterface>(nullptr, *FString::Printf(TEXT("/Game/IVI/Art/%s.%s"), Name, Name));
@@ -55,6 +73,15 @@ UIVEffectsComponent::UIVEffectsComponent()
 void UIVEffectsComponent::BeginPlay()
 {
 	Super::BeginPlay();
+	if (GetOwner()->IsA<AIVTeacherCharacter>() && GetNetMode() != NM_DedicatedServer)
+	{
+		for (const TCHAR* Name : { TEXT("FxBolt"), TEXT("FxHash"), TEXT("FxBang"), TEXT("FxSwear") })
+		{
+			Preloaded.Add(IVFeedback::LoadMesh(Name));
+		}
+		Preloaded.Add(IVFeedback::LoadSound(TEXT("RollWhistle")));
+		Preloaded.Add(IVFeedback::LoadSound(TEXT("TeacherScold")));
+	}
 	for (const TCHAR* Name : { TEXT("FxRing"), TEXT("FxFan"), TEXT("FxArc"), TEXT("FxOrb"), TEXT("FxBubble"), TEXT("FxStreak"), TEXT("FxChevron"), TEXT("FxPillar"), TEXT("StunRing"), TEXT("StunStar") })
 	{
 		Preloaded.Add(IVFeedback::LoadMesh(Name));
@@ -183,16 +210,73 @@ int32 UIVEffectsComponent::GetNumVisible() const
 
 // ---------------------------------------------------------------- 放出的一瞬间
 
+void UIVEffectsComponent::WhistleBolts()
+{
+	// Two overlapping flashes in the viewer's plane, with depth testing against scenery.
+	for (int32 Index = 0; Index < 12; ++Index)
+	{
+		const double Angle = FMath::DegreesToRadians(-110.0 + 44.0 * (Index % 6) + (Index >= 6 ? 16.0 : 0.0));
+		const double Size = (Index % 2 ? 0.94 : 1.22) * (Index >= 6 ? 0.85 : 1.0);
+		AddPiece(TEXT("FxBolt"), 0.42f, Index < 6 ? 0.20f : 0.49f, [this, Angle, Size](UStaticMeshComponent& Mesh, float Age)
+		{
+			const FQuat Facing = ViewRotation(GetWorld()) * FQuat(FVector::ForwardVector, Angle);
+			const FVector Center = GetCharacter().GetMesh()->GetBoneLocation(TEXT("head")) + FVector::UpVector * 23.0;
+			const double Burst = EaseOut(Age);
+			Mesh.SetWorldLocationAndRotation(Center + Facing.GetUpVector() * (48.0 + 75.0 * Burst), Facing);
+			Mesh.SetWorldScale3D(FVector(Size * FMath::Min(1.f, Age * 8.f + 0.15f) * (1.0 - 0.42 * Burst)));
+			Paint(Mesh, FLinearColor::White, 1.f - Age * Age * Age);
+		});
+	}
+}
+
+void UIVEffectsComponent::ScoldMarks(const FVector& Mouth, const FVector& Aim)
+{
+	const auto* Skill = GetDefault<UIVAbility_NoRunning>();
+	const TCHAR* Marks[] = { TEXT("FxBang"), TEXT("FxHash"), TEXT("FxSwear") };
+	for (int32 Index = 0; Index < 21; ++Index)
+	{
+		const double Lane = ((Index * 5) % 7 - 3) / 3.0;
+		const FVector Ray = Aim.RotateAngleAxis(Lane * Skill->HalfAngleDegrees, FVector::UpVector);
+		const double Phase = Index * 2.4;
+		const float Delay = 0.18f + Index * 0.055f;
+		const FLinearColor Ink = Index % 3 == 0 ? FLinearColor::White : (Index % 3 == 1 ? IVUI::Orange : IVUI::Coral);
+		const FVector End = GetCharacter().GetActorLocation() + Ray * Skill->Range
+			+ FVector::UpVector * (36.0 + 55.0 * FMath::Sin(Phase));
+		AddPiece(Marks[Index % 3], 0.68f, Delay, [this, End, Phase, Ink, Start = Mouth, bLaunched = false](UStaticMeshComponent& Mesh, float Age) mutable
+		{
+			// Follow the animated head until emission, then keep the original cast direction.
+			if (!bLaunched)
+			{
+				Start = TeacherMouth(GetCharacter());
+				bLaunched = true;
+			}
+			const double Travel = Age * (1.35 - 0.35 * Age);
+			const double Lift = FMath::Sin(PI * Travel) * (55.0 + 48.0 * FMath::Sin(Phase + 6.0 * Travel));
+			const FVector Place = FMath::Lerp(Start, End, Travel) + FVector::UpVector * Lift;
+			const FQuat Facing = ViewRotation(GetWorld()) * FQuat(FVector::ForwardVector, 0.45 * FMath::Sin(Phase + Age * 9.0));
+			Mesh.SetWorldLocationAndRotation(Place, Facing);
+			Mesh.SetWorldScale3D(FVector((0.65 + 1.98 * Travel) * (1.0 + 0.15 * FMath::Cos(Phase))));
+			Paint(Mesh, Ink, FMath::Min(1.f, (1.f - Age) * 4.f));
+		});
+	}
+}
+
 void UIVEffectsComponent::PlayAbility(uint8 Slot, AIVStudentCharacter* Target)
 {
 	const AIVCharacterBase& Character = GetCharacter();
 	const FVector Floor = GetFloor(Character);
 	if (Character.IsA<AIVTeacherCharacter>())
 	{
+		if (GetNetMode() == NM_DedicatedServer)
+		{
+			return;
+		}
 		if (Slot == 0)
 		{
 			// 点名：三圈光从脚下扫过整个范围
 			const double Radius = GetDefault<UIVAbility_RollCall>()->Radius;
+			IVFeedback::PlayAt(Character, TEXT("RollWhistle"), Radius, 0.78f);
+			WhistleBolts();
 			for (int32 Index = 0; Index < 3; ++Index)
 			{
 				AddPiece(TEXT("FxRing"), 1.1f, Index * 0.2f, [Floor, Radius, Index](UStaticMeshComponent& Mesh, float Age)
@@ -204,11 +288,14 @@ void UIVEffectsComponent::PlayAbility(uint8 Slot, AIVStudentCharacter* Target)
 				});
 			}
 		}
-		else if (Target)
+		else if (Slot == 1)
 		{
 			// 不准跑：红色声波从嘴边冲向学生
-			const FVector Mouth = Character.GetActorLocation() + FVector(0.0, 0.0, 45.0);
-			const FVector Way = Target->GetActorLocation() - Mouth;
+			const FVector Mouth = TeacherMouth(Character);
+			const float Range = GetDefault<UIVAbility_NoRunning>()->Range;
+			IVFeedback::PlayAt(Character, TEXT("TeacherScold"), Range, 1.f);
+			const FVector Way = Target ? Target->GetActorLocation() - Mouth : Character.GetActorForwardVector() * Range;
+			ScoldMarks(Mouth, Character.GetActorForwardVector());
 			const FRotator Facing(0.0, Way.Rotation().Yaw, 0.0);
 			for (int32 Index = 0; Index < 5; ++Index)
 			{

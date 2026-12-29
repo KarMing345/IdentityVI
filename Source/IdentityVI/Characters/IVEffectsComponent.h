@@ -60,6 +60,8 @@ private:
 	AIVCharacterBase& GetCharacter() const;
 	UStaticMeshComponent* MakeMesh(const TCHAR* Name);
 	void AddPiece(const TCHAR* MeshName, float Seconds, float Delay, FUpdate Update);
+	void WhistleBolts();
+	void ScoldMarks(const FVector& Mouth, const FVector& Aim);
 	/** 一直留着、按状态显示或隐藏的模型。不需要时返回空。 */
 	UStaticMeshComponent* Keep(FName Key, const TCHAR* MeshName, bool bShow);
 	void TickState();

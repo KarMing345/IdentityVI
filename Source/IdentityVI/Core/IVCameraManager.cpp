@@ -11,8 +11,8 @@ namespace
 {
 	// 秒数和 Tools/Art/moves.py 的动作对准
 	constexpr float FinisherCuts[] = { 0.3f, 1.5f, 2.3f, 3.9f, 4.5f, 5.4f, 5.9f };
-	constexpr float HandHit = 4.15f;
-	constexpr float HeadHit = 5.55f;
+	constexpr float CameraHandHit = 4.15f;
+	constexpr float CameraHeadHit = 5.55f;
 	constexpr float Fall = 6.48f;
 	constexpr float SitDown = 1.92f;
 	constexpr float HeadDown = 2.6f;
@@ -144,7 +144,7 @@ void AIVCameraManager::UpdateViewTarget(FTViewTarget& OutVT, float DeltaTime)
 		Shot.Look = Room.TransformPosition(Shot.Look * FVector(1.0, -1.0, 1.0));
 		ShowBystanders();
 		const int32 Index = GetFinisherIndex(Time);
-		Apply(OutVT, Shot, Impact(Time, HandHit, 1.f) + Impact(Time, HeadHit, 1.7f) + Impact(Time, Fall, 0.6f), Index == 2 ? 1 : Index);	// 甩镜头不算切
+		Apply(OutVT, Shot, Impact(Time, CameraHandHit, 1.f) + Impact(Time, CameraHeadHit, 1.7f) + Impact(Time, Fall, 0.6f), Index == 2 ? 1 : Index);	// 甩镜头不算切
 		return;
 	}
 	const AIVStudentCharacter* Student = PCOwner ? PCOwner->GetPawn<AIVStudentCharacter>() : nullptr;

@@ -628,14 +628,28 @@ void UIVSmokeTest::BuildMechanicsSteps()
 		} });
 	Steps.Add({ TEXT("teacher uses both abilities"),
 		[this] { GiveOrders(TEXT("Athlete=Run;Teacher=Aim,Ability0,AimCast")); },
-		[=, this]
+		[=, this, bShot = false]() mutable
 		{
+			if (!bShot && StepSeconds() > 0.52)
+			{
+				Shot(TEXT("roll_call_bolts"));
+				bShot = true;
+			}
 			return SpeedIs(Athlete, Config().StudentRunSpeed * 0.65f) && Teacher->GetAbilities()->GetCooldownRemaining(0) > 0.f
 				&& TeacherSaw(EIVRevealReason::RollCall);
 		} });
 
 	Steps.Add({ TEXT("runner stops"), [this] { GiveOrders(TEXT("Athlete=")); },
-		[=, this] { return Athlete->GetVelocity().IsNearlyZero() && GetWorld()->GetTimeSeconds() - StepStartTime > 0.5; } });
+		[=, this, bShot = false]() mutable
+		{
+			if (!bShot && StepSeconds() > 0.65)
+			{
+				Shot(TEXT("no_running_marks"));
+				bShot = true;
+				return false;
+			}
+			return Athlete->GetVelocity().IsNearlyZero() && StepSeconds() > 0.7;
+		} });
 	Steps.Add({ TEXT("one tap is enough to climb over"),
 		[=, this]
 		{

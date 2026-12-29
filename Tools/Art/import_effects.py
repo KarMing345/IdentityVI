@@ -261,9 +261,39 @@ def ability_shapes():
     grid("SM_FxPillar", [[polar(100, d, z, a) for d in turn[::3]] for z, a in ((0, 0.30), (120, 0.16), (320, 0.0))], FX_THROUGH)
 
 
+def teacher_cues():
+    """Flat comic marks in the YZ plane. The game turns each one toward the camera."""
+    def mark(name, paths):
+        vertices, triangles = [], []
+        for points, width in paths:
+            for (x, y), (u, v) in zip(points, points[1:]):
+                k = len(vertices)
+                length = math.hypot(u-x, v-y)
+                a, b = (y-v)*width/length, (u-x)*width/length
+                vertices.extend([(0, x+a, y+b), (0, x-a, y-b), (0, u-a, v-b), (0, u+a, v+b)])
+                triangles.extend([(k, k+1, k+2), (k, k+2, k+3)])
+        save_mesh(name, FX, vertices, [(1, 1, 1)]*len(vertices), triangles)
+
+    # Taper the tip of the lightning bolt. Its long axis points up.
+    bolt = [(0, y, z) for y, z in [(-9,-19), (3,-19), (-4,-3), (9,-6), (3,4), (-11,2), (5,23)]]
+    save_mesh("SM_FxBolt", FX, bolt, [(1,1,1)]*7,
+              [(0,1,2), (0,2,5), (5,2,4), (2,3,4), (3,4,6)])
+    mark("SM_FxHash", [([(-10,4),(10,4)],1.65), ([(-10,-4),(10,-4)],1.65),
+                       ([(-7,-11),(-2,11)],1.9), ([(2,-11),(7,11)],1.9)])
+    mark("SM_FxBang", [([(-6,11),(-5,-4)],2.6), ([(-5,-7),(-5,-11)],2.5),
+                       ([(7,10),(4,-4)],2.2), ([(3,-7),(3,-11)],2.2)])
+    spiral = []
+    for i in range(40):
+        a = i*0.34
+        r = 1.4+i*0.26
+        spiral.append((r*math.cos(a), r*math.sin(a)))
+    mark("SM_FxSwear", [(spiral,1.35), ([(8,6),(14,10),(15,4),(21,8)],1.6)])
+
+
 star()
 ring()
 footprint()
 ability_shapes()
+teacher_cues()
 unreal.log("ART effects")
 unreal.log("EFFECTS DONE")
